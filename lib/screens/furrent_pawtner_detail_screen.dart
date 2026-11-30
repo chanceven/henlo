@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,6 +5,7 @@ import 'furrent_pawtner_ratings_screen.dart';
 import 'chat_screen.dart';
 import 'furrent_add_pet_screen.dart';
 import 'furrent_book_appointment_screen.dart';
+import 'furrent_book_boarding_screen.dart';
 
 class FurrentPawtnerDetailScreen extends StatefulWidget {
   final String pawtnerId;
@@ -29,7 +29,8 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
       TabController(length: serviceTypes.length, vsync: this);
   int _lastTabIndex = 0;
   bool _openingChat = false;
-  late final Future<double> _ratingFuture = _getAverageRating(widget.pawtnerId);
+  late final Future<({double average, int count})> _ratingFuture =
+      _getAverageRating(widget.pawtnerId);
   List<String> serviceTypes = ['Grooming', 'Boarding', 'Training'];
   final ScrollController _scrollController = ScrollController();
   final Map<String, GlobalKey> _serviceKeys = {};
@@ -37,8 +38,7 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
   List<Map<String, dynamic>> furrentPets = [];
 
   final Map<String, AnimationController> _wiggleControllers = {};
-  final ScrollController _areasScrollController = ScrollController();
-  Timer? _areasTimer;
+  String _storeHours = '';
 
   @override
   void initState() {
@@ -64,6 +64,52 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     return t[0].toUpperCase() + t.substring(1).toLowerCase();
   }
 
+  String _formatTime(String t) {
+    final parts = t.split(':');
+    final h = int.parse(parts[0]);
+    final m = int.parse(parts[1]);
+    final suffix = h < 12 ? 'AM' : 'PM';
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return m == 0
+        ? '$h12 $suffix'
+        : '$h12:${m.toString().padLeft(2, '0')} $suffix';
+  }
+
+  String _buildStoreHours(List rows) {
+    if (rows.isEmpty) return '';
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final hoursByDay = <String, String>{};
+    for (final r in rows) {
+      final open = r['open_time']?.toString();
+      final close = r['close_time']?.toString();
+      if (r['is_open'] == true && open != null && close != null) {
+        hoursByDay[r['day_of_week'].toString()] =
+            '${_formatTime(open)}–${_formatTime(close)}';
+      }
+    }
+
+    final labelsByHours = <String, List<String>>{};
+    int i = 0;
+    while (i < days.length) {
+      final hours = hoursByDay[days[i]];
+      if (hours == null) {
+        i++;
+        continue;
+      }
+      int j = i;
+      while (j + 1 < days.length && hoursByDay[days[j + 1]] == hours) {
+        j++;
+      }
+      final label = i == j ? days[i] : '${days[i]}–${days[j]}';
+      labelsByHours.putIfAbsent(hours, () => []).add(label);
+      i = j + 1;
+    }
+
+    return labelsByHours.entries
+        .map((e) => '${e.value.join(', ')} ${e.key}')
+        .join('\n');
+  }
+
   bool _petPickerOpen = false;
 
   void _showToast(String message) {
@@ -82,29 +128,6 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     );
   }
 
-  void _startAvailableAreasMarquee() {
-    _areasTimer?.cancel();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_areasScrollController.hasClients) return;
-
-      _areasTimer = Timer.periodic(const Duration(milliseconds: 40), (timer) {
-        if (!_areasScrollController.hasClients) return;
-
-        final maxScroll = _areasScrollController.position.maxScrollExtent;
-        final current = _areasScrollController.offset;
-
-        if (maxScroll <= 0) return;
-
-        if (current >= maxScroll) {
-          _areasScrollController.jumpTo(0);
-        } else {
-          _areasScrollController.jumpTo(current + 1);
-        }
-      });
-    });
-  }
-
   Future<void> _loadPawtnerDetails() async {
     setState(() => isLoading = true);
 
@@ -121,9 +144,15 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
           .eq('pawtner_id', widget.pawtnerId)
           .eq('is_public', true);
 
+      final hoursResponse = await supabase
+          .from('pawtner_hours')
+          .select('day_of_week, is_open, open_time, close_time')
+          .eq('pawtner_id', widget.pawtnerId);
+
       if (!mounted) return;
 
       pawtner = pawtnerResponse as Map<String, dynamic>?;
+      _storeHours = _buildStoreHours(hoursResponse as List);
 
       final services = (servicesResponse as List)
           .map((e) => e as Map<String, dynamic>)
@@ -189,7 +218,6 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
 
       if (!mounted) return;
       setState(() => isLoading = false);
-      _startAvailableAreasMarquee();
     } catch (e) {
       debugPrint('Error loading pawtner details: $e');
       if (!mounted) return;
@@ -216,7 +244,8 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     }
   }
 
-  Future<double> _getAverageRating(String pawtnerId) async {
+  Future<({double average, int count})> _getAverageRating(
+      String pawtnerId) async {
     try {
       final reviewResponse = await supabase
           .from('bookings')
@@ -224,20 +253,36 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
           .eq('pawtner_id', pawtnerId)
           .not('rating', 'is', null);
 
-      debugPrint('Rating raw response for pawtner $pawtnerId: $reviewResponse');
       final ratings =
           (reviewResponse as List).map((e) => e['rating'] as int).toList();
 
-      return ratings.isNotEmpty
+      final average = ratings.isNotEmpty
           ? ratings.reduce((a, b) => a + b) / ratings.length
           : 0.0;
+      return (average: average, count: ratings.length);
     } catch (e) {
       debugPrint('Error fetching rating: $e');
-      return 0.0;
+      return (average: 0.0, count: 0);
     }
   }
 
-  void _showSelectPetModal(String serviceId) {
+  Widget _bookingScreen(String serviceId, String petId, bool isBoarding) {
+    return isBoarding
+        ? FurrentBookBoardingScreen(
+            pawtnerId: pawtner!['id'],
+            serviceId: serviceId,
+            petId: petId,
+            pawtnerName: _pawtnerDisplayName,
+          )
+        : FurrentBookAppointmentScreen(
+            pawtnerId: pawtner!['id'],
+            serviceId: serviceId,
+            petId: petId,
+            pawtnerName: _pawtnerDisplayName,
+          );
+  }
+
+  void _showSelectPetModal(String serviceId, bool isBoarding) {
     if (_petPickerOpen) return;
     _petPickerOpen = true;
     int selectedIndex = furrentPets.length > 1 ? 1 : 0;
@@ -315,13 +360,8 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
-                                        builder: (_) =>
-                                            FurrentBookAppointmentScreen(
-                                          pawtnerId: pawtner!['id'],
-                                          serviceId: serviceId,
-                                          petId: newPetId,
-                                          pawtnerName: _pawtnerDisplayName,
-                                        ),
+                                        builder: (_) => _bookingScreen(
+                                            serviceId, newPetId, isBoarding),
                                       ),
                                     );
                                   },
@@ -361,13 +401,8 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (_) =>
-                                          FurrentBookAppointmentScreen(
-                                        pawtnerId: pawtner!['id'],
-                                        serviceId: serviceId,
-                                        petId: pet['id'],
-                                        pawtnerName: _pawtnerDisplayName,
-                                      ),
+                                      builder: (_) => _bookingScreen(
+                                          serviceId, pet['id'], isBoarding),
                                     ),
                                   );
                                 },
@@ -529,13 +564,16 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                   ),
                   GestureDetector(
                     onTap: () {
-                      _showSelectPetModal(serviceId);
+                      if (!_acceptingBookings) return;
+                      _showSelectPetModal(serviceId, serviceType == 'Boarding');
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF6E4B3A),
+                        color: _acceptingBookings
+                            ? const Color(0xFF6E4B3A)
+                            : const Color(0xFFE0E0E0),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
@@ -543,7 +581,9 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                         style: GoogleFonts.dosis(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: const Color(0xFFDDC7A9),
+                          color: _acceptingBookings
+                              ? const Color(0xFFDDC7A9)
+                              : const Color(0xFF9E9E9E),
                         ),
                       ),
                     ),
@@ -554,6 +594,66 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
           ),
         ),
       ),
+    );
+  }
+
+  String _formatAreas(String raw) {
+    const metroManila = [
+      'Caloocan',
+      'Las Piñas',
+      'Makati',
+      'Malabon',
+      'Mandaluyong',
+      'Manila',
+      'Marikina',
+      'Muntinlupa',
+      'Navotas',
+      'Parañaque',
+      'Pasay',
+      'Pasig',
+      'Quezon City',
+      'San Juan',
+      'Taguig',
+      'Valenzuela',
+    ];
+    final selected =
+        raw.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+    final excluded =
+        metroManila.where((city) => !selected.contains(city)).toList();
+
+    if (excluded.isEmpty) return 'All of Metro Manila';
+    if (excluded.length < metroManila.length / 2) {
+      return 'Metro Manila except ${excluded.join(', ')}';
+    }
+    return raw;
+  }
+
+  TableRow _infoTableRow(String label, String value,
+      {bool singleLine = false}) {
+    final style = GoogleFonts.dosis(
+      fontSize: 17,
+      fontWeight: FontWeight.w400,
+      color: const Color(0xFF6E4B3A),
+    );
+    return TableRow(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8, right: 12),
+          child: Text(
+            label,
+            style: style.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            value,
+            maxLines: singleLine ? 1 : null,
+            overflow: singleLine ? TextOverflow.ellipsis : null,
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 
@@ -575,115 +675,79 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     final fullAddress = businessAddress.toString().trim();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          displayName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.dosis(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF6E4B3A),
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 4),
-        FutureBuilder<double>(
-          future: ratingFuture,
-          builder: (context, snapshot) {
-            final rating = snapshot.data ?? 0.0;
-            return GestureDetector(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => FurrentPawtnerRatingsScreen(
-                        pawtnerId: widget.pawtnerId),
-                  ),
-                );
-              },
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.star, color: Color(0xFF6E4B3A), size: 20),
-                  const SizedBox(width: 4),
-                  Text(
-                    rating.toStringAsFixed(1),
-                    style: GoogleFonts.dosis(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF6E4B3A),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'See all reviews',
-                    style: GoogleFonts.dosis(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF6E4B3A),
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 8),
-        if (fullAddress.isNotEmpty)
-          Text(
-            'Shop Location: $fullAddress',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.dosis(
-              fontSize: 16,
-              fontWeight: FontWeight.w400,
-              color: const Color(0xFF6E4B3A),
-            ),
-            textAlign: TextAlign.center,
-          ),
-        const SizedBox(height: 4),
-        if (availableAreas.toString().trim().isNotEmpty)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text(
-                'Home Service Areas:',
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                displayName,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.dosis(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w400,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
                   color: const Color(0xFF6E4B3A),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 24,
-                  child: ListView(
-                    controller: _areasScrollController,
-                    scrollDirection: Axis.horizontal,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [
-                      Center(
-                        child: Text(
-                          '$availableAreas   •   $availableAreas   ',
-                          maxLines: 1,
-                          overflow: TextOverflow.visible,
+            ),
+            const SizedBox(width: 12),
+            FutureBuilder<({double average, int count})>(
+              future: ratingFuture,
+              builder: (context, snapshot) {
+                final rating = snapshot.data?.average ?? 0.0;
+                final count = snapshot.data?.count ?? 0;
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => FurrentPawtnerRatingsScreen(
+                            pawtnerId: widget.pawtnerId),
+                      ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.star,
+                            color: Color(0xFF6E4B3A), size: 22),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${rating.toStringAsFixed(1)} ($count)',
                           style: GoogleFonts.dosis(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w400,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
                             color: const Color(0xFF6E4B3A),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
+                );
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Table(
+          columnWidths: const {
+            0: IntrinsicColumnWidth(),
+            1: FlexColumnWidth(),
+          },
+          children: [
+            if (fullAddress.isNotEmpty)
+              _infoTableRow('Address:', fullAddress, singleLine: true),
+            if (_storeHours.isNotEmpty)
+              _infoTableRow('Store Hours:', _storeHours),
+            if (availableAreas.toString().trim().isNotEmpty)
+              _infoTableRow('Home Service\nAreas:',
+                  _formatAreas(availableAreas.toString())),
+          ],
+        ),
         const SizedBox(height: 8),
       ],
     );
@@ -735,8 +799,77 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     );
   }
 
+  bool get _unavailable => pawtner != null && pawtner!['verified'] != true;
+
+  bool get _acceptingBookings => pawtner?['accepting_bookings'] != false;
+
+  String? get _closureText {
+    final from = DateTime.tryParse(pawtner?['closed_from']?.toString() ?? '');
+    final reopens = DateTime.tryParse(pawtner?['reopens_on']?.toString() ?? '');
+    if (from == null || reopens == null) return null;
+
+    final today = DateUtils.dateOnly(DateTime.now());
+    if (!today.isBefore(reopens)) return null;
+
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final reopensText = '${months[reopens.month - 1]} ${reopens.day}';
+
+    if (!today.isBefore(from)) {
+      return 'Temporarily closed · Reopens $reopensText';
+    }
+
+    final lastDay = reopens.subtract(const Duration(days: 1));
+    final fromText = '${months[from.month - 1]} ${from.day}';
+    final String range;
+    if (DateUtils.isSameDay(from, lastDay)) {
+      range = fromText;
+    } else if (from.month == lastDay.month) {
+      range = '$fromText – ${lastDay.day}';
+    } else {
+      range = '$fromText – ${months[lastDay.month - 1]} ${lastDay.day}';
+    }
+    return 'Closed $range · Reopens $reopensText';
+  }
+
+  String? get _bannerText =>
+      !_acceptingBookings ? 'Not accepting bookings right now.' : _closureText;
+
+  bool get _showBanner => _bannerText != null;
+
   @override
   Widget build(BuildContext context) {
+    if (!isLoading && _unavailable) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF8F8F8),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFFF8F8F8),
+          elevation: 0,
+          iconTheme: const IconThemeData(color: Color(0xFF6E4B3A)),
+        ),
+        body: Center(
+          child: Text(
+            'This Pawtner is currently unavailable.',
+            style: GoogleFonts.dosis(
+              fontSize: 18,
+              color: const Color(0xFF6E4B3A),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFF8F8F8),
       body: isLoading
@@ -746,10 +879,11 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                 Column(
                   children: [
                     Stack(
+                      clipBehavior: Clip.none,
                       children: [
                         Container(
                           width: double.infinity,
-                          height: 200,
+                          height: _showBanner ? 231 : 184,
                           decoration: BoxDecoration(
                             image:
                                 (pawtner?['profile_picture_url']?.toString() ??
@@ -767,7 +901,7 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                         ),
                         Container(
                           width: double.infinity,
-                          height: 200,
+                          height: _showBanner ? 231 : 184,
                           color: Colors.black.withValues(alpha: 0.5),
                         ),
                         Positioned(
@@ -779,21 +913,73 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                             elevation: 0,
                             leading: IconButton(
                               icon: const Icon(Icons.arrow_back,
-                                  color: Color(0xFF6E4B3A)),
+                                  color: Color(0xFFDDC7A9)),
                               onPressed: () => Navigator.pop(context),
                             ),
                           ),
                         ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 104, 16, 0),
+                          child: Stack(
+                            children: [
+                              if (_showBanner)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  child: Container(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        15, 13, 15, 31),
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFF3EADF),
+                                      borderRadius:
+                                          BorderRadius.all(Radius.circular(12)),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.event_busy_outlined,
+                                            color: Color(0xFF6E4B3A), size: 25),
+                                        const SizedBox(width: 11),
+                                        Expanded(
+                                          child: Text(
+                                            _bannerText!,
+                                            style: GoogleFonts.dosis(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                              color: const Color(0xFF6E4B3A),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              Padding(
+                                padding:
+                                    EdgeInsets.only(top: _showBanner ? 47 : 0),
+                                child: Card(
+                                  elevation: 4,
+                                  color: const Color(0xFFFFFFFF),
+                                  surfaceTintColor: const Color(0x00000000),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12)),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: _buildHeader(),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 80),
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.only(top: 16),
                         child: Column(
                           children: [
                             _buildPillTabs(),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 12),
                             Expanded(
                               child: TabBarView(
                                 controller: _tabController,
@@ -816,7 +1002,7 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                                             controller: _scrollController,
                                             itemCount: services.length,
                                             padding: EdgeInsets.only(
-                                              bottom: 82 +
+                                              bottom: 90 +
                                                   MediaQuery.of(context)
                                                       .padding
                                                       .bottom,
@@ -834,20 +1020,6 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                       ),
                     ),
                   ],
-                ),
-                Positioned(
-                  top: 120,
-                  left: 16,
-                  right: 16,
-                  child: Card(
-                    elevation: 4,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: _buildHeader(),
-                    ),
-                  ),
                 ),
                 if (pawtner != null)
                   Positioned(
@@ -935,9 +1107,6 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
 
   @override
   void dispose() {
-    _areasTimer?.cancel();
-    _areasScrollController.dispose();
-
     for (var c in _wiggleControllers.values) {
       c.dispose();
     }

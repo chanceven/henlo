@@ -51,6 +51,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         results = List<Map<String, dynamic>>.from(await supabase
             .from(tableName)
             .select('id, full_name, business_name, profile_picture_url')
+            .eq('verified', true)
             .or('business_name.ilike.$query%,full_name.ilike.$query%')
             .limit(20));
       }
@@ -187,42 +188,45 @@ class _NewChatScreenState extends State<NewChatScreen> {
                     ),
                   ],
                 ),
-                child: TextField(
-                  textAlignVertical: TextAlignVertical.center,
-                  onChanged: (value) {
-                    searchQuery = value;
-                    if (value.isNotEmpty) {
-                      _searchUsers(value);
-                    } else {
-                      setState(() {
-                        users = [];
-                        isSearching = false;
-                        noResults = false;
-                      });
-                    }
-                  },
-                  style: GoogleFonts.dosis(
-                    fontSize: 16,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                  decoration: InputDecoration(
-                    hintText: hintText,
-                    hintStyle: GoogleFonts.dosis(
-                      color: const Color(0xFFBDBDBD),
+                child: SizedBox(
+                  height: 48,
+                  child: TextField(
+                    textAlignVertical: TextAlignVertical.center,
+                    onChanged: (value) {
+                      searchQuery = value;
+                      if (value.isNotEmpty) {
+                        _searchUsers(value);
+                      } else {
+                        setState(() {
+                          users = [];
+                          isSearching = false;
+                          noResults = false;
+                        });
+                      }
+                    },
+                    style: GoogleFonts.dosis(
                       fontSize: 16,
-                      fontWeight: FontWeight.w400,
+                      color: const Color(0xFF6E4B3A),
                     ),
-                    prefixIcon:
-                        const Icon(Icons.search, color: Color(0xFF6E4B3A)),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 16,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
+                    decoration: InputDecoration(
+                      hintText: hintText,
+                      hintStyle: GoogleFonts.dosis(
+                        color: const Color(0xFFBDBDBD),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      prefixIcon:
+                          const Icon(Icons.search, color: Color(0xFF6E4B3A)),
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 16,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                   ),
                 ),

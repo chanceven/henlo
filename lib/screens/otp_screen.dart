@@ -14,6 +14,7 @@ class OtpScreen extends StatefulWidget {
   final String? typeOfService;
   final String? businessType;
   final String? availableAreas;
+  final List<Map<String, dynamic>>? storeHours;
 
   const OtpScreen({
     super.key,
@@ -25,6 +26,7 @@ class OtpScreen extends StatefulWidget {
     this.typeOfService,
     this.businessType,
     this.availableAreas,
+    this.storeHours,
   });
 
   @override
@@ -37,9 +39,7 @@ class _OtpScreenState extends State<OtpScreen> {
   bool _isLoading = false;
   bool _isResending = false;
   bool _isVerified = false;
-  int _selectedOtpIndex = -1;
-  bool _isEditingOtp = false;
-
+  String _lastAutoSubmitted = '';
   int _secondsRemaining = 300; // 5 minutes
   Timer? _timer;
   bool get _canResend => _secondsRemaining == 0;
@@ -49,15 +49,28 @@ class _OtpScreenState extends State<OtpScreen> {
     super.initState();
 
     _otpFocusNode.addListener(() {
-      if (!_otpFocusNode.hasFocus && mounted) {
-        setState(() {
-          _selectedOtpIndex = -1;
-          _isEditingOtp = false;
-        });
+      if (mounted) setState(() {});
+    });
+
+    _otpController.addListener(() {
+      final code = _otpController.text;
+      if (code.length == 6 && code != _lastAutoSubmitted && !_isLoading) {
+        _lastAutoSubmitted = code;
+        _otpFocusNode.unfocus();
+        _verifyOtp();
       }
+      if (code.length < 6) _lastAutoSubmitted = '';
     });
 
     _startTimer();
+  }
+
+  void _showKeyboard() {
+    if (_otpFocusNode.hasFocus) {
+      SystemChannels.textInput.invokeMethod('TextInput.show');
+    } else {
+      _otpFocusNode.requestFocus();
+    }
   }
 
   @override
@@ -149,8 +162,11 @@ class _OtpScreenState extends State<OtpScreen> {
         );
         _isVerified = true;
       } catch (e) {
+        debugPrint('Error verifying OTP: $e');
         if (!mounted) return;
         setState(() => _isLoading = false);
+        _otpController.clear();
+        _otpFocusNode.requestFocus();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text("Invalid or expired OTP. Please try again.",
@@ -190,6 +206,14 @@ class _OtpScreenState extends State<OtpScreen> {
           'updated_at': DateTime.now().toUtc().toIso8601String(),
           'verified_at': null,
         });
+
+        final hours = widget.storeHours;
+        if (hours != null && hours.isNotEmpty) {
+          await Supabase.instance.client.from('pawtner_hours').upsert(
+                hours.map((h) => {...h, 'pawtner_id': user.id}).toList(),
+                onConflict: 'pawtner_id,day_of_week',
+              );
+        }
       } else {
         // furrent
         await Supabase.instance.client.from('furrents').upsert({
@@ -306,106 +330,70 @@ class _OtpScreenState extends State<OtpScreen> {
                       ),
                     ),
                     const SizedBox(height: 40),
-                    GestureDetector(
-                      onTap: () {
-                        FocusScope.of(context).requestFocus(_otpFocusNode);
-                      },
+                    SizedBox(
+                      height: 56,
                       child: Stack(
-                        alignment: Alignment.center,
                         children: [
-                          Opacity(
-                            opacity: 0,
-                            child: SizedBox(
-                              width: 1,
-                              height: 1,
-                              child: TextField(
-                                controller: _otpController,
-                                autofocus: true,
-                                focusNode: _otpFocusNode,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                maxLength: 6,
-                                onChanged: (value) {
-                                  setState(() {});
-
-                                  if (_isEditingOtp && _selectedOtpIndex >= 0) {
-                                    if (_selectedOtpIndex < value.length) {
-                                      _otpController.selection = TextSelection(
-                                        baseOffset: _selectedOtpIndex,
-                                        extentOffset: _selectedOtpIndex + 1,
-                                      );
-                                    } else {
-                                      _otpController.selection =
-                                          TextSelection.collapsed(
-                                        offset: value.length,
-                                      );
-                                    }
-                                    return;
-                                  }
-
-                                  if (value.length == 6) {
-                                    _otpFocusNode.unfocus();
-                                  }
-                                },
-                                decoration: const InputDecoration(
-                                  counterText: '',
-                                  border: InputBorder.none,
-                                ),
-                              ),
-                            ),
-                          ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: List.generate(6, (index) {
                               final text = _otpController.text;
-                              return GestureDetector(
-                                onTap: () {
-                                  final selectedIndex =
-                                      index < text.length ? index : text.length;
-
-                                  setState(() {
-                                    _selectedOtpIndex = selectedIndex;
-                                    _isEditingOtp = selectedIndex < text.length;
-                                  });
-
-                                  _otpFocusNode.requestFocus();
-
-                                  if (selectedIndex < text.length) {
-                                    _otpController.selection = TextSelection(
-                                      baseOffset: selectedIndex,
-                                      extentOffset: selectedIndex + 1,
-                                    );
-                                  } else {
-                                    _otpController.selection =
-                                        TextSelection.collapsed(
-                                      offset: text.length,
-                                    );
-                                  }
-                                },
-                                child: Container(
-                                  width: 48,
-                                  height: 56,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: const Color(0xFF6E4B3A),
-                                      width: _selectedOtpIndex == index ? 4 : 2,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
+                              final active = _otpFocusNode.hasFocus &&
+                                  index == (text.length < 6 ? text.length : 5);
+                              return Container(
+                                width: 48,
+                                height: 56,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: const Color(0xFF6E4B3A),
+                                    width: active ? 4 : 2,
                                   ),
-                                  child: Text(
-                                    index < text.length ? text[index] : '',
-                                    style: GoogleFonts.dosis(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF6E4B3A),
-                                    ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  index < text.length ? text[index] : '',
+                                  style: GoogleFonts.dosis(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF6E4B3A),
                                   ),
                                 ),
                               );
                             }),
+                          ),
+                          Positioned.fill(
+                            child: TextField(
+                              controller: _otpController,
+                              focusNode: _otpFocusNode,
+                              autofocus: true,
+                              keyboardType: TextInputType.number,
+                              autofillHints: const [AutofillHints.oneTimeCode],
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(6),
+                              ],
+                              showCursor: false,
+                              expands: true,
+                              maxLines: null,
+                              minLines: null,
+                              style: const TextStyle(
+                                color: Colors.transparent,
+                                fontSize: 1,
+                              ),
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                counterText: '',
+                              ),
+                              onTap: () {
+                                _otpController.selection =
+                                    TextSelection.collapsed(
+                                  offset: _otpController.text.length,
+                                );
+                                _showKeyboard();
+                              },
+                              onChanged: (_) => setState(() {}),
+                            ),
                           ),
                         ],
                       ),

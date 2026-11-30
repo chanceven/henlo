@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../places_service.dart';
+import '../ph_time.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -45,6 +46,11 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
   DateTime? selectedEndDate;
   TimeOfDay? selectedTime;
   int boardingDays = 0;
+
+  TimeOfDay? selectedPickupTime;
+  List<TimeOfDay> pickupTimes = [];
+  bool isLoadingPickupTimes = false;
+  int _pickupSeq = 0;
 
   // ---- ADDED: available time slots ----
   List<TimeOfDay> availableTimes = [];
@@ -141,6 +147,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                       item,
                       textAlign: TextAlign.center,
                       style: GoogleFonts.dosis(
+                        fontSize: 17,
                         color: selected
                             ? const Color(0xFFDDC7A9)
                             : const Color(0xFF6E4B3A),
@@ -170,7 +177,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       final response = await supabase
           .from('services')
           .select(
-            'id, service_type, service_subtype, service_name, price, duration_minutes, max_bookings_per_slot',
+            'id, service_type, service_subtype, service_name, price, duration_minutes, max_bookings_per_slot, check_in_time, check_out_time',
           )
           .eq('pawtner_id', user.id)
           .order('service_type')
@@ -236,15 +243,14 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       final dayOfWeek = dayNames[date.weekday % 7];
 
-      final response = await supabase
-          .from('service_availability')
-          .select('start_time, end_time')
-          .eq('service_id', selectedServiceId!)
+      final hours = await supabase
+          .from('pawtner_hours')
+          .select('is_open, open_time, close_time')
+          .eq('pawtner_id', user.id)
           .eq('day_of_week', dayOfWeek)
-          .order('start_time');
+          .maybeSingle();
 
-      final availList =
-          (response as List).map((e) => e as Map<String, dynamic>).toList();
+      if (!mounted || seq != _timesSeq) return;
 
       final selectedService = services.firstWhere(
         (s) => s['id'].toString() == selectedServiceId,
@@ -253,13 +259,16 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       final durationMinutes =
           (selectedService['duration_minutes'] as int?) ?? 60;
       final isBoardingService =
-          selectedServiceType?.toLowerCase() == 'boarding';
+          selectedServiceType?.toLowerCase() == 'boarding' && !_isHalfDay;
 
       List<TimeOfDay> slots = [];
 
-      for (var row in availList) {
-        final startParts = (row['start_time'] as String).split(':');
-        final endParts = (row['end_time'] as String).split(':');
+      if (hours != null &&
+          hours['is_open'] == true &&
+          hours['open_time'] != null &&
+          hours['close_time'] != null) {
+        final startParts = (hours['open_time'] as String).split(':');
+        final endParts = (hours['close_time'] as String).split(':');
 
         TimeOfDay current = TimeOfDay(
           hour: int.parse(startParts[0]),
@@ -271,7 +280,26 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
           minute: int.parse(endParts[1]),
         );
 
-        final endMinutes = end.hour * 60 + end.minute;
+        var endMinutes = end.hour * 60 + end.minute;
+
+        if (_isHalfDay) {
+          int? toMinutes(dynamic value) {
+            if (value == null) return null;
+            final parts = value.toString().split(':');
+            return int.parse(parts[0]) * 60 + int.parse(parts[1]);
+          }
+
+          final checkIn = toMinutes(selectedService['check_in_time']);
+          final checkOut = toMinutes(selectedService['check_out_time']);
+          final openMinutes = current.hour * 60 + current.minute;
+
+          if (checkIn != null && checkIn > openMinutes) {
+            current = TimeOfDay(hour: checkIn ~/ 60, minute: checkIn % 60);
+          }
+          if (checkOut != null && checkOut < endMinutes) {
+            endMinutes = checkOut;
+          }
+        }
         while (_timeToDouble(current) < _timeToDouble(end)) {
           final currentMinutes = current.hour * 60 + current.minute;
           if (isBoardingService ||
@@ -282,7 +310,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
         }
       }
 
-      final now = DateTime.now();
+      final now = PhTime.now();
 
       if (date.year == now.year &&
           date.month == now.month &&
@@ -334,11 +362,11 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
             .neq('status', 'Cancelled')
             .lt(
               'scheduled_start',
-              slotEnd.toUtc().toIso8601String(),
+              PhTime.toUtc(slotEnd).toIso8601String(),
             )
             .gt(
               'scheduled_end',
-              slotStart.toUtc().toIso8601String(),
+              PhTime.toUtc(slotStart).toIso8601String(),
             );
 
         if (existing.length < maxPerSlot) {
@@ -365,6 +393,137 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
         availableTimes = [];
         selectedTime = null;
         isLoadingTimes = false;
+      });
+    }
+  }
+
+  Future<void> _loadPickupTimes() async {
+    final seq = ++_pickupSeq;
+    final dropoff = selectedTime;
+    final startDate = selectedDate;
+    final pickupDate = _isHalfDay ? selectedDate : selectedEndDate;
+    final user = supabase.auth.currentUser;
+
+    setState(() {
+      selectedPickupTime = null;
+      pickupTimes = [];
+      isLoadingPickupTimes = false;
+    });
+
+    if (dropoff == null ||
+        startDate == null ||
+        pickupDate == null ||
+        user == null ||
+        selectedServiceId == null) {
+      return;
+    }
+
+    setState(() => isLoadingPickupTimes = true);
+
+    try {
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+      final hours = await supabase
+          .from('pawtner_hours')
+          .select('is_open, open_time, close_time')
+          .eq('pawtner_id', user.id)
+          .eq('day_of_week', dayNames[pickupDate.weekday % 7])
+          .maybeSingle();
+
+      if (!mounted || seq != _pickupSeq) return;
+
+      int? toMinutes(dynamic value) {
+        if (value == null) return null;
+        final parts = value.toString().split(':');
+        return int.parse(parts[0]) * 60 + int.parse(parts[1]);
+      }
+
+      final service = services.firstWhere(
+        (s) => s['id'].toString() == selectedServiceId,
+        orElse: () => <String, dynamic>{},
+      );
+      final duration = (service['duration_minutes'] as int?) ?? 1440;
+      final maxPerSlot = (service['max_bookings_per_slot'] as int?) ?? 1;
+
+      final open = toMinutes(hours?['open_time']);
+      final close = toMinutes(hours?['close_time']);
+      final slots = <int>[];
+
+      if (hours != null &&
+          hours['is_open'] == true &&
+          open != null &&
+          close != null) {
+        if (_isHalfDay) {
+          final checkOut = toMinutes(service['check_out_time']);
+          final latest =
+              checkOut != null && checkOut < close ? checkOut : close;
+          final dropoffMinutes = dropoff.hour * 60 + dropoff.minute;
+          for (var m = dropoffMinutes + duration; m <= latest; m += 30) {
+            slots.add(m);
+          }
+        } else {
+          for (var m = open; m < close; m += 30) {
+            slots.add(m);
+          }
+        }
+      }
+
+      final dropoffAt = DateTime(
+        startDate.year,
+        startDate.month,
+        startDate.day,
+        dropoff.hour,
+        dropoff.minute,
+      );
+      final dayAfterPickup =
+          DateTime(pickupDate.year, pickupDate.month, pickupDate.day + 1);
+
+      final rows = await supabase
+          .from('bookings')
+          .select('scheduled_start, scheduled_end')
+          .eq('pawtner_id', user.id)
+          .eq('service_id', selectedServiceId!)
+          .neq('status', 'Cancelled')
+          .lt('scheduled_start', PhTime.toUtc(dayAfterPickup).toIso8601String())
+          .gt('scheduled_end', PhTime.toUtc(dropoffAt).toIso8601String());
+
+      if (!mounted || seq != _pickupSeq) return;
+
+      final existing = (rows as List)
+          .map((r) => (
+                start: PhTime.fromUtc(DateTime.parse(r['scheduled_start'])),
+                end: PhTime.fromUtc(DateTime.parse(r['scheduled_end'])),
+              ))
+          .toList();
+
+      final available = <TimeOfDay>[];
+      for (final m in slots) {
+        final pickupAt = DateTime(
+          pickupDate.year,
+          pickupDate.month,
+          pickupDate.day,
+          m ~/ 60,
+          m % 60,
+        );
+        final overlaps = existing
+            .where(
+                (b) => b.start.isBefore(pickupAt) && b.end.isAfter(dropoffAt))
+            .length;
+        if (overlaps < maxPerSlot) {
+          available.add(TimeOfDay(hour: m ~/ 60, minute: m % 60));
+        }
+      }
+
+      setState(() {
+        pickupTimes = available;
+        isLoadingPickupTimes = false;
+      });
+    } catch (e) {
+      debugPrint('Error loading pick-up times: $e');
+      if (!mounted || seq != _pickupSeq) return;
+      setState(() {
+        pickupTimes = [];
+        isLoadingPickupTimes = false;
       });
     }
   }
@@ -533,13 +692,22 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       return;
     }
 
-    if (isBoarding && selectedEndDate == null) {
+    if (isBoarding && !_isHalfDay && selectedEndDate == null) {
       _showMessage('Please select an end date.');
       return;
     }
 
     if (selectedTime == null) {
-      _showMessage('Please select a time.');
+      _showMessage(isBoarding
+          ? 'Please select a drop-off time.'
+          : 'Please select a time.');
+      return;
+    }
+
+    if (isBoarding &&
+        (selectedPickupTime == null ||
+            !pickupTimes.contains(selectedPickupTime))) {
+      _showMessage('Please select a pick-up time.');
       return;
     }
 
@@ -579,13 +747,15 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       final durationMinutes =
           (selectedService['duration_minutes'] as int?) ?? 60;
 
-      final scheduledEnd = isBoarding && selectedEndDate != null
+      final pickupDate = _isHalfDay ? selectedDate : selectedEndDate;
+
+      final scheduledEnd = isBoarding && pickupDate != null
           ? DateTime(
-              selectedEndDate!.year,
-              selectedEndDate!.month,
-              selectedEndDate!.day,
-              selectedTime!.hour,
-              selectedTime!.minute,
+              pickupDate.year,
+              pickupDate.month,
+              pickupDate.day,
+              selectedPickupTime!.hour,
+              selectedPickupTime!.minute,
             )
           : scheduledStart.add(
               Duration(minutes: durationMinutes),
@@ -597,8 +767,8 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
           .eq('pawtner_id', user.id)
           .eq('service_id', selectedServiceId!)
           .neq('status', 'Cancelled')
-          .lt('scheduled_start', scheduledEnd.toUtc().toIso8601String())
-          .gt('scheduled_end', scheduledStart.toUtc().toIso8601String());
+          .lt('scheduled_start', PhTime.toUtc(scheduledEnd).toIso8601String())
+          .gt('scheduled_end', PhTime.toUtc(scheduledStart).toIso8601String());
 
       if (existing.length >= maxPerSlot) {
         _showMessage('This slot is already fully booked.');
@@ -639,6 +809,11 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       }
 
       // ---- Insert booking ----
+      final price = (selectedService['price'] as num?) ?? 0;
+      final totalPrice = isBoarding && !_isHalfDay && selectedEndDate != null
+          ? price * selectedEndDate!.difference(selectedDate!).inDays
+          : price;
+
       await supabase.from('bookings').insert({
         'pawtner_id': user.id,
         'service_id': selectedServiceId,
@@ -655,14 +830,15 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
         'pet_name': petNameController.text.trim(),
         'service_name': selectedService['service_name']?.toString() ?? '',
         'price': selectedService['price'],
+        'total_price': totalPrice,
         'chosen_service_subtype': selectedSubtype,
         'furrent_address': needsAddress ? furrentAddress : null,
         'notes': notesController.text.trim().isEmpty
             ? null
             : notesController.text.trim(),
         'booking_source': bookingSource,
-        'scheduled_start': scheduledStart.toUtc().toIso8601String(),
-        'scheduled_end': scheduledEnd.toUtc().toIso8601String(),
+        'scheduled_start': PhTime.toUtc(scheduledStart).toIso8601String(),
+        'scheduled_end': PhTime.toUtc(scheduledEnd).toIso8601String(),
         'status': 'Upcoming',
       });
 
@@ -678,14 +854,25 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
     }
   }
 
+  bool get _isHalfDay {
+    if (selectedServiceType?.toLowerCase() != 'boarding') return false;
+    final service = services.firstWhere(
+      (s) => s['id'].toString() == selectedServiceId,
+      orElse: () => <String, dynamic>{},
+    );
+    final duration = (service['duration_minutes'] as int?) ?? 1440;
+    return duration < 1440;
+  }
+
   Future<void> _selectDate() async {
     _openOnly('none');
 
-    final today = DateTime.now();
+    final today = PhTime.now();
     final firstDay = DateTime(today.year, today.month, today.day);
     final lastDay = DateTime(today.year, today.month, today.day + 365);
 
-    final isBoarding = selectedServiceType?.toLowerCase() == 'boarding';
+    final isBoarding =
+        selectedServiceType?.toLowerCase() == 'boarding' && !_isHalfDay;
 
     DateTime? dialogStartDate = selectedDate;
     DateTime? dialogEndDate = selectedEndDate;
@@ -791,30 +978,35 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                           }
                         },
                   child: Container(
-                    height: 40,
+                    width: double.infinity,
+                    height: double.infinity,
                     alignment: Alignment.center,
-                    decoration: (isStart || isEnd)
-                        ? const BoxDecoration(
-                            color: Color(0xFF6E4B3A),
-                            shape: BoxShape.circle,
-                          )
-                        : isInRange
-                            ? BoxDecoration(
-                                color: const Color(0xFF6E4B3A)
-                                    .withValues(alpha: 0.2),
-                                shape: BoxShape.circle,
-                              )
-                            : null,
-                    child: Text(
-                      '$day',
-                      style: GoogleFonts.dosis(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: (isPast || isAfterLimit)
-                            ? Colors.grey
-                            : (isStart || isEnd)
-                                ? Colors.white
-                                : const Color(0xFF6E4B3A),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: (isStart || isEnd)
+                          ? const BoxDecoration(
+                              color: Color(0xFF6E4B3A),
+                              shape: BoxShape.circle,
+                            )
+                          : isInRange
+                              ? const BoxDecoration(
+                                  color: Color(0x336E4B3A),
+                                  shape: BoxShape.circle,
+                                )
+                              : null,
+                      child: Text(
+                        '$day',
+                        style: GoogleFonts.dosis(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: (isStart || isEnd)
+                              ? const Color(0xFFFFFFFF)
+                              : (isPast || isAfterLimit)
+                                  ? const Color(0xFF9E9E9E)
+                                  : const Color(0xFF6E4B3A),
+                        ),
                       ),
                     ),
                   ),
@@ -826,150 +1018,146 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
               dayWidgets.add(const SizedBox());
             }
 
-            final rows = <TableRow>[];
-
-            rows.add(
+            final rows = <TableRow>[
               TableRow(
                 children: ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-                    .map(
-                      (day) => SizedBox(
-                        height: 40,
-                        child: Center(
+                    .map((d) => Container(
+                          height: 44,
+                          alignment: Alignment.center,
                           child: Text(
-                            day,
+                            d,
                             style: GoogleFonts.dosis(
-                              fontSize: 14,
+                              fontSize: 15,
                               fontWeight: FontWeight.w600,
                               color: const Color(0xFF6E4B3A),
                             ),
                           ),
-                        ),
-                      ),
-                    )
+                        ))
                     .toList(),
               ),
-            );
+            ];
 
             for (int i = 0; i < dayWidgets.length; i += 7) {
-              rows.add(
-                TableRow(
-                  children: dayWidgets.sublist(i, i + 7),
-                ),
-              );
+              rows.add(TableRow(
+                children: dayWidgets.sublist(i, i + 7).map((w) {
+                  return Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    child: w,
+                  );
+                }).toList(),
+              ));
             }
 
             return Dialog(
-              backgroundColor: Colors.transparent,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Container(
+              backgroundColor: const Color(0xFFF8F8F8),
+              surfaceTintColor: const Color(0x00000000),
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8F8F8),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 4,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () {
-                            final previousMonth = DateTime(
-                              calendarMonth.year,
-                              calendarMonth.month - 1,
-                              1,
-                            );
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        child: Row(
+                          children: [
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                final previousMonth = DateTime(
+                                  calendarMonth.year,
+                                  calendarMonth.month - 1,
+                                  1,
+                                );
 
-                            final currentMonth = DateTime(
-                              today.year,
-                              today.month,
-                              1,
-                            );
+                                final currentMonth = DateTime(
+                                  today.year,
+                                  today.month,
+                                  1,
+                                );
 
-                            if (previousMonth.isBefore(currentMonth)) {
-                              return;
-                            }
+                                if (previousMonth.isBefore(currentMonth)) {
+                                  return;
+                                }
 
-                            setDialogState(() {
-                              calendarMonth = previousMonth;
-                            });
-                          },
-                          child: const Text(
-                            "<",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF6E4B3A),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              "${_monthName(calendarMonth.month)} ${calendarMonth.year}",
-                              style: GoogleFonts.dosis(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF6E4B3A),
+                                setDialogState(() {
+                                  calendarMonth = previousMonth;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Text(
+                                  '<',
+                                  style: GoogleFonts.dosis(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF6E4B3A),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: () {
-                            final nextMonth = DateTime(
-                              calendarMonth.year,
-                              calendarMonth.month + 1,
-                              1,
-                            );
-
-                            final lastAllowedMonth = DateTime(
-                              lastDay.year,
-                              lastDay.month,
-                              1,
-                            );
-
-                            if (nextMonth.isAfter(lastAllowedMonth)) {
-                              return;
-                            }
-
-                            setDialogState(() {
-                              calendarMonth = nextMonth;
-                            });
-                          },
-                          child: const Text(
-                            ">",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF6E4B3A),
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  "${_monthName(calendarMonth.month)} ${calendarMonth.year}",
+                                  style: GoogleFonts.dosis(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF6E4B3A),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                final nextMonth = DateTime(
+                                  calendarMonth.year,
+                                  calendarMonth.month + 1,
+                                  1,
+                                );
+
+                                final lastAllowedMonth = DateTime(
+                                  lastDay.year,
+                                  lastDay.month,
+                                  1,
+                                );
+
+                                if (nextMonth.isAfter(lastAllowedMonth)) {
+                                  return;
+                                }
+
+                                setDialogState(() {
+                                  calendarMonth = nextMonth;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Text(
+                                  '>',
+                                  style: GoogleFonts.dosis(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF6E4B3A),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: const Color(0xFF6E4B3A),
-                        ),
-                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Table(
+                      Table(
                         defaultColumnWidth: const FlexColumnWidth(),
                         children: rows,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1042,14 +1230,14 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                 controller: searchController,
                 autofocus: true,
                 style: GoogleFonts.dosis(
-                  fontSize: 16,
+                  fontSize: 17,
                   color: const Color(0xFF6E4B3A),
                 ),
                 decoration: InputDecoration(
                   hintText: 'e.g. 123 Rizal St, Makati',
                   hintStyle: GoogleFonts.dosis(
                     color: const Color(0xFFBDBDBD),
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: FontWeight.w400,
                   ),
                   suffixIcon: isSearching
@@ -1137,7 +1325,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                         title: Text(
                           mainText,
                           style: GoogleFonts.dosis(
-                            fontSize: 14,
+                            fontSize: 17,
                             fontWeight: FontWeight.w600,
                             color: const Color(0xFF6E4B3A),
                           ),
@@ -1145,7 +1333,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                         subtitle: Text(
                           secondaryText,
                           style: GoogleFonts.dosis(
-                            fontSize: 12,
+                            fontSize: 15,
                             color: Colors.grey[500],
                           ),
                           maxLines: 1,
@@ -1189,7 +1377,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                   child: Text(
                     addressError!,
                     style: GoogleFonts.dosis(
-                      fontSize: 14,
+                      fontSize: 15,
                       color: const Color(0xFF8B0000),
                     ),
                   ),
@@ -1259,7 +1447,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
         onTap: () => _openOnly('none'),
         textCapitalization: TextCapitalization.words,
         style: GoogleFonts.dosis(
-          fontSize: 16,
+          fontSize: 17,
           color: const Color(0xFF6E4B3A),
         ),
         decoration: InputDecoration(
@@ -1326,7 +1514,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
           label,
           style: GoogleFonts.dosis(
             color: const Color(0xFF6E4B3A),
-            fontSize: 16,
+            fontSize: 17,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1354,7 +1542,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                       textAlign: TextAlign.center,
                       style: GoogleFonts.dosis(
                         color: const Color(0xFF6E4B3A),
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1435,20 +1623,31 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
           selectedServiceId = selected['id'].toString();
           selectedSubtype = newSubtype;
           furrentAddress = '';
+          selectedDate = null;
+          selectedEndDate = null;
+          boardingDays = 0;
+          selectedTime = null;
+          availableTimes = [];
+          _timesSeq++;
+          isLoadingTimes = false;
+          selectedPickupTime = null;
+          pickupTimes = [];
+          _pickupSeq++;
+          isLoadingPickupTimes = false;
         });
-
-        // ---- ADDED: refresh time slots for the newly picked service ----
-        if (selectedDate != null) {
-          _loadAvailableTimes(selectedDate!);
-        }
       },
       enabled: selectedServiceType != null,
     );
   }
 
-  // ---- ADDED: copied/adapted from FurrentBookAppointmentScreen ----
-  Widget _buildTimeSlots() {
-    if (isLoadingTimes) {
+  Widget _buildSlotGrid({
+    required List<TimeOfDay> slots,
+    required TimeOfDay? selected,
+    required bool loading,
+    required ValueChanged<TimeOfDay> onSelect,
+    String emptyText = 'No available slots',
+  }) {
+    if (loading) {
       return const SizedBox(
         height: 50,
         child: Center(
@@ -1456,15 +1655,15 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
         ),
       );
     }
-    if (availableTimes.isEmpty) {
+    if (slots.isEmpty) {
       return SizedBox(
         height: 50,
         child: Center(
           child: Text(
-            'No available slots',
+            emptyText,
             style: GoogleFonts.dosis(
               color: const Color(0xFF6E4B3A),
-              fontSize: 16,
+              fontSize: 17,
               fontWeight: FontWeight.w400,
             ),
             textAlign: TextAlign.center,
@@ -1487,16 +1686,14 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
               crossAxisSpacing: 8,
               childAspectRatio: 3,
             ),
-            itemCount: availableTimes.length,
+            itemCount: slots.length,
             itemBuilder: (context, index) {
-              TimeOfDay time = availableTimes[index];
-              final isSelected = selectedTime == time;
+              final time = slots[index];
+              final isSelected = selected == time;
               return GestureDetector(
                 onTap: () {
                   _openOnly('none');
-                  setState(() {
-                    selectedTime = time;
-                  });
+                  onSelect(time);
                 },
                 child: Container(
                   alignment: Alignment.center,
@@ -1508,6 +1705,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                   child: Text(
                     time.format(context),
                     style: GoogleFonts.dosis(
+                      fontSize: 17,
                       color:
                           isSelected ? Colors.white : const Color(0xFF6E4B3A),
                       fontWeight: FontWeight.w600,
@@ -1562,7 +1760,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                     Text(
                       'Booking Source',
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -1587,7 +1785,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                     Text(
                       'Customer Name',
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -1601,7 +1799,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                         readOnly: matchedFurrentId != null,
                         textCapitalization: TextCapitalization.words,
                         style: GoogleFonts.dosis(
-                          fontSize: 16,
+                          fontSize: 17,
                           color: const Color(0xFF6E4B3A),
                         ),
                         decoration: InputDecoration(
@@ -1656,6 +1854,11 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: furrentSearchResults.map((f) {
+                            final number =
+                                f['contact_number']?.toString() ?? '';
+                            final maskedNumber = number.length >= 8
+                                ? '${number.substring(0, 4)}•••${number.substring(number.length - 4)}'
+                                : number;
                             return ListTile(
                               dense: true,
                               leading: const Icon(Icons.person,
@@ -1663,10 +1866,24 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                               title: Text(
                                 f['full_name'].toString(),
                                 style: GoogleFonts.dosis(
+                                  fontSize: 17,
                                   fontWeight: FontWeight.w600,
                                   color: const Color(0xFF6E4B3A),
                                 ),
                               ),
+                              subtitle: maskedNumber.isEmpty
+                                  ? null
+                                  : Text(
+                                      maskedNumber,
+                                      style: GoogleFonts.dosis(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                        color: const Color(0xFF8C7A70),
+                                      ).copyWith(fontFamilyFallback: const [
+                                        'Roboto',
+                                        'Arial'
+                                      ]),
+                                    ),
                               onTap: () => _selectFurrent(f),
                             );
                           }).toList(),
@@ -1678,7 +1895,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                         child: Text(
                           'Linked to existing customer: $matchedFurrentName',
                           style: GoogleFonts.dosis(
-                            fontSize: 12,
+                            fontSize: 14,
                             color: Colors.green[700],
                             fontWeight: FontWeight.w600,
                           ),
@@ -1688,7 +1905,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                     Text(
                       'Contact Number',
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -1706,14 +1923,14 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                           LengthLimitingTextInputFormatter(11),
                         ],
                         style: GoogleFonts.dosis(
-                          fontSize: 16,
+                          fontSize: 17,
                           color: const Color(0xFF6E4B3A),
                         ),
                         decoration: InputDecoration(
                           hintText: '09XXXXXXXXX',
                           hintStyle: GoogleFonts.dosis(
                             color: const Color(0xFFBDBDBD),
-                            fontSize: 16,
+                            fontSize: 17,
                           ),
                           filled: true,
                           fillColor: matchedFurrentId == null
@@ -1794,7 +2011,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                           Text(
                             'Pet Name',
                             style: GoogleFonts.dosis(
-                              fontSize: 16,
+                              fontSize: 17,
                               fontWeight: FontWeight.w600,
                               color: const Color(0xFF6E4B3A),
                             ),
@@ -1851,6 +2068,10 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                           availableTimes = []; // ---- ADDED ----
                           _timesSeq++; // cancel any in-flight slot load
                           isLoadingTimes = false;
+                          selectedPickupTime = null;
+                          pickupTimes = [];
+                          _pickupSeq++;
+                          isLoadingPickupTimes = false;
                         });
                       },
                     ),
@@ -1861,7 +2082,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                       Text(
                         'Service Mode',
                         style: GoogleFonts.dosis(
-                          fontSize: 16,
+                          fontSize: 17,
                           fontWeight: FontWeight.w600,
                           color: selectedServiceId == null
                               ? const Color(0xFFBDBDBD)
@@ -1911,7 +2132,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                                 child: Text(
                                   tab,
                                   style: GoogleFonts.dosis(
-                                    fontSize: 16,
+                                    fontSize: 17,
                                     fontWeight: FontWeight.w500,
                                     color: !isAvailable
                                         ? Colors.grey
@@ -1961,7 +2182,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                                       color: furrentAddress.isNotEmpty
                                           ? const Color(0xFF6E4B3A)
                                           : const Color(0xFFBDBDBD),
-                                      fontSize: 14,
+                                      fontSize: 17,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1980,7 +2201,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                     Text(
                       'Date',
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -2010,7 +2231,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                                       ? '${selectedDate!.month}/${selectedDate!.day}/${selectedDate!.year}'
                                       : '${selectedDate!.month}/${selectedDate!.day}/${selectedDate!.year} - ${selectedEndDate!.month}/${selectedEndDate!.day}/${selectedEndDate!.year}',
                               style: GoogleFonts.dosis(
-                                fontSize: 16,
+                                fontSize: 17,
                                 color: selectedDate == null
                                     ? const Color(0xFFBDBDBD)
                                     : const Color(0xFF6E4B3A),
@@ -2027,21 +2248,54 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'Time',
+                      selectedServiceType?.toLowerCase() == 'boarding'
+                          ? 'Drop-off Time'
+                          : 'Time',
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    // ---- CHANGED: was _TimeSegmentInput, now a slot grid ----
-                    _buildTimeSlots(),
+                    _buildSlotGrid(
+                      slots: availableTimes,
+                      selected: selectedTime,
+                      loading: isLoadingTimes,
+                      onSelect: (time) {
+                        setState(() => selectedTime = time);
+                        if (selectedServiceType?.toLowerCase() == 'boarding') {
+                          _loadPickupTimes();
+                        }
+                      },
+                    ),
+                    if (selectedServiceType?.toLowerCase() == 'boarding') ...[
+                      const SizedBox(height: 20),
+                      Text(
+                        'Pick-up Time',
+                        style: GoogleFonts.dosis(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF6E4B3A),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildSlotGrid(
+                        slots: selectedTime == null ? [] : pickupTimes,
+                        selected: selectedPickupTime,
+                        loading: isLoadingPickupTimes,
+                        onSelect: (time) =>
+                            setState(() => selectedPickupTime = time),
+                        emptyText: selectedTime == null
+                            ? 'Select a drop-off time first'
+                            : 'No available slots',
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     Text(
                       'Notes',
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -2053,13 +2307,13 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                       maxLines: 3,
                       textCapitalization: TextCapitalization.sentences,
                       style: GoogleFonts.dosis(
-                        fontSize: 16,
+                        fontSize: 17,
                         color: const Color(0xFF6E4B3A),
                       ),
                       decoration: InputDecoration(
                         hintStyle: GoogleFonts.dosis(
                           color: const Color(0xFFBDBDBD),
-                          fontSize: 16,
+                          fontSize: 17,
                         ),
                         filled: true,
                         fillColor: Colors.white,
@@ -2145,7 +2399,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
           child: Text(
             source,
             style: GoogleFonts.dosis(
-              fontSize: 15,
+              fontSize: 16,
               fontWeight: FontWeight.w600,
               color:
                   selected ? const Color(0xFFDDC7A9) : const Color(0xFF6E4B3A),

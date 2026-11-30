@@ -53,7 +53,7 @@ class AppInfoScreen extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '1.0.0',
+                '1.1.0',
                 style: GoogleFonts.dosis(
                   fontSize: 16,
                   fontWeight: FontWeight.w500,

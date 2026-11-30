@@ -132,38 +132,46 @@ class _FurrentMyPetsScreenState extends State<FurrentMyPetsScreen> {
           context: context,
           builder: (context) => AlertDialog(
             backgroundColor: const Color(0xFFF8F8F8),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Are you sure you want to delete this pet?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.dosis(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 16,
-                    color: const Color(0xFF6E4B3A),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+            contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+            actionsPadding: const EdgeInsets.only(bottom: 28),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Are you sure you want to delete this pet?',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.dosis(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 18,
+                      color: const Color(0xFF6E4B3A),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'This action cannot be undone.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.dosis(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 15,
-                    color: const Color(0xFF6E4B3A),
+                  const SizedBox(height: 8),
+                  Text(
+                    'This action cannot be undone.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.dosis(
+                      fontWeight: FontWeight.w500,
+                      fontSize: 16,
+                      color: const Color(0xFF6E4B3A),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             actionsAlignment: MainAxisAlignment.center,
             actions: [
               SizedBox(
-                width: 120,
+                width: 140,
                 height: 40,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF6E4B3A),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () => Navigator.pop(context, false),
                   child: Text(
@@ -178,11 +186,13 @@ class _FurrentMyPetsScreenState extends State<FurrentMyPetsScreen> {
               ),
               const SizedBox(width: 12),
               SizedBox(
-                width: 120,
+                width: 140,
                 height: 40,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF8B0000),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () => Navigator.pop(context, true),
                   child: Text(
@@ -206,7 +216,7 @@ class _FurrentMyPetsScreenState extends State<FurrentMyPetsScreen> {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
           color: const Color(0xFF8B0000),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
         ),
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -214,95 +224,85 @@ class _FurrentMyPetsScreenState extends State<FurrentMyPetsScreen> {
       ),
       movementDuration: const Duration(milliseconds: 200),
       resizeDuration: const Duration(milliseconds: 200),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFFFF),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x10000000),
-              blurRadius: 4,
-              offset: Offset(0, 2),
-            )
-          ],
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: pet['profile_picture_url'] != null
-                  ? Image.network(
-                      pet['profile_picture_url'],
-                      width: 70,
-                      height: 70,
-                      fit: BoxFit.cover,
-                    )
-                  : Container(
-                      width: 70,
-                      height: 70,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => FurrentEditPetScreen(petData: pet),
+            ),
+          );
+          _loadPets();
+        },
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFFFF),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x10000000),
+                blurRadius: 4,
+                offset: Offset(0, 2),
+              )
+            ],
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: pet['profile_picture_url'] != null
+                    ? Image.network(
+                        pet['profile_picture_url'],
+                        width: 80,
+                        height: 80,
+                        fit: BoxFit.cover,
+                      )
+                    : Container(
+                        width: 80,
+                        height: 80,
+                        color: const Color(0xFF6E4B3A),
+                        child: const Icon(Icons.pets,
+                            color: Color(0xFFDDC7A9), size: 36),
+                      ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    styledText(
+                      pet['name'] ?? '',
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
                       color: const Color(0xFF6E4B3A),
-                      child: const Icon(Icons.pets,
-                          color: Color(0xFFDDC7A9), size: 32),
                     ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  styledText(
-                    pet['name'] ?? '',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                  const SizedBox(height: 4),
-                  styledText(
-                    "${pet['type'] ?? ''} • $breed",
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                  const SizedBox(height: 4),
-                  styledText(
-                    "$age • ${pet['gender'] ?? ''}",
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(
-              width: 100,
-              height: 40,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6E4B3A),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => FurrentEditPetScreen(petData: pet),
+                    const SizedBox(height: 4),
+                    styledText(
+                      "${pet['type'] ?? ''} • $breed",
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF6E4B3A),
                     ),
-                  );
-                  _loadPets();
-                },
-                child: styledText(
-                  "Edit",
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFFDDC7A9),
+                    const SizedBox(height: 4),
+                    styledText(
+                      "$age • ${pet['gender'] ?? ''}",
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF6E4B3A),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
+              const Icon(
+                Icons.chevron_right,
+                color: Color(0xFF6E4B3A),
+                size: 28,
+              ),
+            ],
+          ),
         ),
       ),
     );

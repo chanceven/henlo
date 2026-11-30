@@ -132,6 +132,46 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
     }
   }
 
+  Widget _passwordRequirement(String label, bool met) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            met ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 18,
+            color: met ? const Color(0xFF2E7D32) : const Color(0xFFBDBDBD),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: GoogleFonts.dosis(
+              fontSize: 15,
+              color: met ? const Color(0xFF6E4B3A) : const Color(0xFF9E9E9E),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _passwordChecklist() {
+    final value = _passwordController.text.trim();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _passwordRequirement('At least 10 characters', value.length >= 10),
+          _passwordRequirement(
+              'At least one letter', value.contains(RegExp(r'[a-zA-Z]'))),
+          _passwordRequirement(
+              'At least one number', value.contains(RegExp(r'[0-9]'))),
+        ],
+      ),
+    );
+  }
+
   InputDecoration buildInputDecoration(String hint, IconData icon) {
     return InputDecoration(
       prefixIcon: Icon(icon, color: const Color(0xFF6E4B3A)),
@@ -152,7 +192,24 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
         borderRadius: BorderRadius.circular(16),
         borderSide: const BorderSide(color: Color(0xFF6E4B3A), width: 1.5),
       ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF8B0000), width: 1),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF8B0000), width: 1.5),
+      ),
+      errorStyle: GoogleFonts.dosis(
+        fontSize: 14,
+        color: const Color(0xFF8B0000),
+      ),
+      counterStyle: GoogleFonts.dosis(
+        fontSize: 13,
+        color: const Color(0xFF9E9E9E),
+      ),
       contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+      errorMaxLines: 2,
     );
   }
 
@@ -210,7 +267,7 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const SizedBox(height: 60),
+                          const SizedBox(height: 40),
                           Form(
                             key: _formKey,
                             child: Column(
@@ -291,32 +348,19 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
                                 TextFormField(
                                   controller: _passwordController,
                                   obscureText: !_isPasswordVisible,
-                                  textCapitalization:
-                                      TextCapitalization.sentences,
                                   maxLength: 32,
+                                  onChanged: (_) => setState(() {}),
                                   validator: (value) {
                                     if (value == null || value.trim().isEmpty) {
                                       return 'Please enter your password';
                                     }
 
-                                    if (value.trim().length < 8) {
-                                      return 'Password must be at least 8 characters';
-                                    }
-
-                                    if (value.trim().length > 32) {
-                                      return 'Password must not exceed 32 characters';
-                                    }
-
-                                    if (!value
-                                        .trim()
-                                        .contains(RegExp(r'[0-9]'))) {
-                                      return 'Password must contain at least one number';
-                                    }
-
-                                    if (!value
-                                        .trim()
-                                        .contains(RegExp(r'[a-zA-Z]'))) {
-                                      return 'Password must contain at least one letter';
+                                    final v = value.trim();
+                                    if (v.length < 10 ||
+                                        v.length > 32 ||
+                                        !v.contains(RegExp(r'[0-9]')) ||
+                                        !v.contains(RegExp(r'[a-zA-Z]'))) {
+                                      return 'Password does not meet the requirements';
                                     }
 
                                     return null;
@@ -325,6 +369,7 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
                                     'Password',
                                     Icons.lock,
                                   ).copyWith(
+                                    counterText: '',
                                     suffixIcon: IconButton(
                                       icon: Icon(
                                         _isPasswordVisible
@@ -344,12 +389,11 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
                                     color: const Color(0xFF6E4B3A),
                                   ),
                                 ),
+                                _passwordChecklist(),
                                 const SizedBox(height: 16),
                                 TextFormField(
                                   controller: _confirmPasswordController,
                                   obscureText: !_isConfirmPasswordVisible,
-                                  textCapitalization:
-                                      TextCapitalization.sentences,
                                   validator: (value) {
                                     if (value == null || value.trim().isEmpty) {
                                       return 'Please confirm your password';
@@ -490,7 +534,7 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
         ),
         bottomNavigationBar: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 40, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

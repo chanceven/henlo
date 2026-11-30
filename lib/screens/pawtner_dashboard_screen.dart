@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../main.dart' show openPendingNotification;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
@@ -10,6 +11,10 @@ import 'pawtner_profile_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'pawtner_booking_detail_screen.dart';
+import 'pawtner_business_details_screen.dart';
+import 'support_screen.dart';
+import 'pawtner_notifications_screen.dart';
+import '../ph_time.dart';
 
 class PawtnerDashboardScreen extends StatefulWidget {
   const PawtnerDashboardScreen({super.key});
@@ -36,6 +41,7 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
   ];
 
   RealtimeChannel? _bookingsChannel;
+  RealtimeChannel? _pawtnerChannel;
   RealtimeChannel? _notificationsChannel;
   RealtimeChannel? _conversationsChannel;
 
@@ -45,9 +51,13 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
     _loadData();
     _loadUnreadCount();
     _setupRealtimeBookings();
+    _setupRealtimePawtner();
     _loadUnreadNotificationsCount();
     _setupRealtimeNotifications();
     _setupRealtimeConversations();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      openPendingNotification();
+    });
   }
 
   @override
@@ -56,6 +66,9 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
       supabase.removeChannel(_bookingsChannel!);
     }
     _notificationsChannel?.unsubscribe();
+    if (_pawtnerChannel != null) {
+      supabase.removeChannel(_pawtnerChannel!);
+    }
     _conversationsChannel?.unsubscribe();
     super.dispose();
   }
@@ -80,7 +93,7 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8F8F8),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -257,9 +270,9 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xFFFFFFFF),
         border: Border.all(color: const Color(0xFF6E4B3A)),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
@@ -286,6 +299,8 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
               onPressed: onUpload,
               style: TextButton.styleFrom(
                 backgroundColor: const Color(0xFFDDC7A9),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
               ),
               child: Text(
                 'Upload',
@@ -486,9 +501,8 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
           .eq('id', user.id)
           .maybeSingle();
 
-      final now = DateTime.now();
-      final todayStart = DateTime(now.year, now.month, now.day).toUtc();
-      final todayEnd = todayStart.add(const Duration(days: 1)).toUtc();
+      final todayStart = PhTime.toUtc(PhTime.today());
+      final todayEnd = todayStart.add(const Duration(days: 1));
 
       final todayBookingsQuery = await supabase
           .from('bookings')
@@ -496,8 +510,8 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
               '*, pets(type, name, profile_picture_url), services(service_name, service_type), furrents(*)')
           .eq('pawtner_id', user.id)
           .eq('status', 'Upcoming')
-          .gte('scheduled_start', todayStart.toIso8601String())
           .lt('scheduled_start', todayEnd.toIso8601String())
+          .gte('scheduled_end', todayStart.toIso8601String())
           .order('scheduled_start', ascending: true);
 
       final todayBookings = (todayBookingsQuery as List)
@@ -558,6 +572,29 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
         );
       }
     }
+  }
+
+  void _setupRealtimePawtner() {
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+
+    _pawtnerChannel = supabase
+        .channel('pawtner-status-${user.id}')
+        .onPostgresChanges(
+          schema: 'public',
+          table: 'pawtners',
+          event: PostgresChangeEvent.update,
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'id',
+            value: user.id,
+          ),
+          callback: (payload) {
+            if (!mounted) return;
+            setState(() => pawtnerData = payload.newRecord);
+          },
+        )
+        .subscribe();
   }
 
   void _setupRealtimeBookings() {
@@ -673,7 +710,44 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
     setState(() => _selectedNavIndex = index);
   }
 
+  bool _savingAccepting = false;
+
+  Future<void> _setAcceptingBookings(bool value) async {
+    final user = supabase.auth.currentUser;
+    if (user == null || _savingAccepting) return;
+
+    final previous = pawtnerData?['accepting_bookings'] != false;
+    setState(() {
+      _savingAccepting = true;
+      pawtnerData?['accepting_bookings'] = value;
+    });
+
+    try {
+      await supabase
+          .from('pawtners')
+          .update({'accepting_bookings': value}).eq('id', user.id);
+    } catch (e) {
+      debugPrint('Error updating accepting bookings: $e');
+      if (!mounted) return;
+      setState(() => pawtnerData?['accepting_bookings'] = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to update. Please try again.',
+            style: GoogleFonts.dosis(color: const Color(0xFFDDC7A9)),
+          ),
+          backgroundColor: const Color(0xFF6E4B3A),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _savingAccepting = false);
+    }
+  }
+
   Widget _getBody() {
+    if (!isLoading && !_isVerified && _selectedNavIndex != 3) {
+      return _buildPendingVerification();
+    }
     switch (_selectedNavIndex) {
       case 0:
         return _buildHome();
@@ -683,6 +757,7 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
         return const PawtnerMessagesScreen();
       case 3:
         return PawtnerProfileScreen(
+          verified: _isVerified,
           onProfileUpdated: () {
             _loadData();
           },
@@ -710,7 +785,8 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
   Widget customText(String text,
       {double fontSize = 14,
       FontWeight fontWeight = FontWeight.normal,
-      Color color = Colors.black}) {
+      Color color = Colors.black,
+      TextAlign textAlign = TextAlign.left}) {
     return Text(
       text,
       style: GoogleFonts.dosis(
@@ -720,7 +796,172 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
           color: color,
         ),
       ),
-      textAlign: TextAlign.center,
+      textAlign: textAlign,
+    );
+  }
+
+  bool get _isVerified => pawtnerData?['verified'] == true;
+
+  bool get _permitRejected {
+    final neither = pawtnerData?['permit_rejected'] != true &&
+        pawtnerData?['govt_id_rejected'] != true;
+    return neither || pawtnerData?['permit_rejected'] == true;
+  }
+
+  bool get _govtIdRejected {
+    final neither = pawtnerData?['permit_rejected'] != true &&
+        pawtnerData?['govt_id_rejected'] != true;
+    return neither || pawtnerData?['govt_id_rejected'] == true;
+  }
+
+  String get _rejectedDocsText {
+    final docs = [
+      if (_permitRejected) 'Business Permit',
+      if (_govtIdRejected) 'Government ID',
+    ];
+    return docs.join(' and ');
+  }
+
+  Future<void> _openEditProfile() async {
+    if (pawtnerData == null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PawtnerBusinessDetailsScreen(
+          pawtnerData: Map<String, dynamic>.from(pawtnerData!),
+          onProfileUpdated: (_) {},
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _loadData();
+  }
+
+  void _openSupport() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const SupportScreen(userType: 'pawtner'),
+      ),
+    );
+  }
+
+  Widget _buildPendingVerification() {
+    const brown = Color(0xFF6E4B3A);
+    const red = Color(0xFF8B0000);
+
+    final revoked = pawtnerData?['revoked_at'] != null;
+    final rejected = !revoked && pawtnerData?['rejected_at'] != null;
+    final pending = !revoked && !rejected;
+    final dynamic rawReason;
+    if (revoked) {
+      rawReason = pawtnerData?['revocation_reason'];
+    } else {
+      rawReason = pawtnerData?['rejection_reason'];
+    }
+    final reason = (rawReason ?? '').toString().trim();
+    final bothRejected = _permitRejected && _govtIdRejected;
+
+    return SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                pending ? Icons.hourglass_top : Icons.error_outline,
+                size: 64,
+                color: pending ? brown : red,
+              ),
+              const SizedBox(height: 16),
+              customText(
+                revoked
+                    ? 'Verification Revoked'
+                    : rejected
+                        ? 'Documents Rejected'
+                        : 'Pending Verification',
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: brown,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              if (pending)
+                customText(
+                  'Your documents are uploaded. Please wait 24-48 hours for verification.',
+                  fontSize: 16,
+                  color: brown,
+                  textAlign: TextAlign.center,
+                )
+              else ...[
+                customText(
+                  rejected
+                      ? 'Your $_rejectedDocsText was not approved.'
+                      : 'Your Pawtner verification has been removed.',
+                  fontSize: 16,
+                  color: brown,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFFFF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: red.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Reason',
+                        style: GoogleFonts.dosis(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: red,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        reason.isEmpty ? 'No reason provided.' : reason,
+                        style: GoogleFonts.dosis(fontSize: 16, color: brown),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: brown,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: rejected ? _openEditProfile : _openSupport,
+                    child: Text(
+                      rejected
+                          ? (bothRejected
+                              ? 'Upload New Documents'
+                              : 'Upload New $_rejectedDocsText')
+                          : 'Contact Support',
+                      style: GoogleFonts.dosis(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFFDDC7A9),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -733,12 +974,176 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  customText(
-                    'Hi, ${pawtnerData?['full_name']?.split(' ').first ?? ''}',
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF6E4B3A),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: customText(
+                          'Hi, ${pawtnerData?['full_name']?.split(' ').first ?? ''}',
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF6E4B3A),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      GestureDetector(
+                        onTap: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const PawtnerNotificationsScreen(),
+                            ),
+                          );
+                          if (mounted) _loadUnreadNotificationsCount();
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Stack(
+                            alignment: Alignment.centerRight,
+                            clipBehavior: Clip.none,
+                            children: [
+                              const Icon(
+                                Icons.notifications_rounded,
+                                color: Color(0xFF6E4B3A),
+                                size: 28,
+                              ),
+                              if (_unreadNotificationsCount > 0)
+                                Positioned(
+                                  top: 8,
+                                  right: 1,
+                                  child: Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: Colors.red,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: const Color(0xFFF8F8F8),
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 16),
+                  Builder(builder: (context) {
+                    final accepting =
+                        pawtnerData?['accepting_bookings'] != false;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 13),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF3EADF),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 4,
+                              offset: Offset(0, 2)),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            accepting
+                                ? Icons.event_available_outlined
+                                : Icons.event_busy_outlined,
+                            color: const Color(0xFF6E4B3A),
+                            size: 29,
+                          ),
+                          const SizedBox(width: 12),
+                          Container(
+                            width: 1.5,
+                            height: 44,
+                            color: const Color(0xFF6E4B3A),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                customText(
+                                  'Accepting Bookings',
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF6E4B3A),
+                                ),
+                                const SizedBox(height: 2),
+                                customText(
+                                  accepting
+                                      ? 'You\'re accepting new bookings.'
+                                      : 'New bookings are paused.',
+                                  fontSize: 15,
+                                  color: const Color(0xFF6E4B3A),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: _savingAccepting
+                                ? null
+                                : () => _setAcceptingBookings(!accepting),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              width: 66,
+                              height: 33,
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: accepting
+                                    ? const Color(0xFF6E4B3A)
+                                    : const Color(0xFFDDC7A9),
+                                borderRadius: BorderRadius.circular(17),
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Align(
+                                    alignment: accepting
+                                        ? Alignment.centerLeft
+                                        : Alignment.centerRight,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6),
+                                      child: customText(
+                                        accepting ? 'ON' : 'OFF',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: accepting
+                                            ? const Color(0xFFFFFFFF)
+                                            : const Color(0xFF6E4B3A),
+                                      ),
+                                    ),
+                                  ),
+                                  AnimatedAlign(
+                                    duration: const Duration(milliseconds: 200),
+                                    alignment: accepting
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: Container(
+                                      width: 27,
+                                      height: 27,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFFF8F8F8),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                   const SizedBox(height: 16),
                   customText('Today\'s Bookings',
                       fontSize: 20,
@@ -759,128 +1164,154 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
                             final service =
                                 booking['services'] as Map<String, dynamic>?;
 
-                            final scheduledStart = DateTime.tryParse(
-                                    booking['scheduled_start'] ?? '')
-                                ?.toLocal();
+                            final parsedStart = DateTime.tryParse(
+                                booking['scheduled_start'] ?? '');
+                            final scheduledStart = parsedStart == null
+                                ? null
+                                : PhTime.fromUtc(parsedStart);
                             final formattedDate = scheduledStart != null
-                                ? DateFormat('MMM d, h:mm a')
+                                ? DateFormat('d MMM yy, h:mm a')
                                     .format(scheduledStart)
                                 : '';
 
-                            return Container(
-                              margin: const EdgeInsets.symmetric(vertical: 4),
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Color(0x33000000),
-                                      blurRadius: 4,
-                                      offset: Offset(0, 2))
-                                ],
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    width: 90,
-                                    height: 90,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(12),
-                                      color: const Color(0xFFDDC7A9),
-                                      image: pet?['profile_picture_url'] != null
-                                          ? DecorationImage(
-                                              image: NetworkImage(
-                                                  pet?['profile_picture_url']),
-                                              fit: BoxFit.cover,
-                                            )
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () async {
+                                final result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => PawtnerBookingDetailsScreen(
+                                      booking: booking,
+                                    ),
+                                  ),
+                                );
+                                if (result == true) _loadData();
+                              },
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(vertical: 4),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFFFF),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Color(0x1F000000),
+                                        blurRadius: 4,
+                                        offset: Offset(0, 2))
+                                  ],
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 100,
+                                      height: 100,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        color: const Color(0xFFDDC7A9),
+                                        image:
+                                            pet?['profile_picture_url'] != null
+                                                ? DecorationImage(
+                                                    image: NetworkImage(pet?[
+                                                        'profile_picture_url']),
+                                                    fit: BoxFit.cover,
+                                                  )
+                                                : null,
+                                      ),
+                                      child: pet?['profile_picture_url'] == null
+                                          ? const Icon(Icons.pets,
+                                              color: Color(0xFF6E4B3A),
+                                              size: 40)
                                           : null,
                                     ),
-                                    child: pet?['profile_picture_url'] == null
-                                        ? const Icon(Icons.pets,
-                                            color: Color(0xFF6E4B3A), size: 40)
-                                        : null,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        customText(
-                                          service?['service_type'] ?? '',
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF6E4B3A),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        customText(
-                                          service?['service_name'] ?? '',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF6E4B3A),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        customText(
-                                          booking['furrent_id'] == null
-                                              ? '${booking['guest_pet_type'] ?? ''} • ${booking['guest_pet_name'] ?? ''}'
-                                              : '${pet?['type'] ?? ''} • ${pet?['name'] ?? ''}',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF6E4B3A),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            customText(
-                                              formattedDate,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w400,
-                                              color: const Color(0xFF6E4B3A),
-                                            ),
-                                            TextButton(
-                                              onPressed: () async {
-                                                final result =
-                                                    await Navigator.push(
-                                                  context,
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        PawtnerBookingDetailsScreen(
-                                                      booking: booking,
-                                                    ),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  booking['service_name'] ??
+                                                      service?[
+                                                          'service_name'] ??
+                                                      '',
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: GoogleFonts.dosis(
+                                                    fontSize: 18,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        const Color(0xFF6E4B3A),
                                                   ),
-                                                );
-
-                                                if (result == true) {
-                                                  _loadData();
-                                                }
-                                              },
-                                              style: TextButton.styleFrom(
-                                                padding: EdgeInsets.zero,
-                                                minimumSize: const Size(0, 0),
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                              ),
-                                              child: Text(
-                                                "View Details",
-                                                style: GoogleFonts.dosis(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w600,
-                                                  color:
-                                                      const Color(0xFF6E4B3A),
                                                 ),
                                               ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
+                                              const SizedBox(width: 8),
+                                              if (scheduledStart != null &&
+                                                  !PhTime.now()
+                                                      .isBefore(scheduledStart))
+                                                Container(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                          minWidth: 80),
+                                                  alignment: Alignment.center,
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFF6E4B3A),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                  ),
+                                                  child: Text(
+                                                    'Ongoing',
+                                                    style: GoogleFonts.dosis(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: const Color(
+                                                          0xFFFFFFFF),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          customText(
+                                            'Furrent: ${booking['furrent_name'] ?? booking['furrents']?['full_name'] ?? booking['guest_name'] ?? ''}',
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF6E4B3A),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          customText(
+                                            booking['furrent_id'] == null
+                                                ? 'Pet: ${booking['guest_pet_name'] ?? ''} (${booking['guest_pet_type'] ?? ''})'
+                                                : 'Pet: ${pet?['name'] ?? ''} (${pet?['type'] ?? ''})',
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF6E4B3A),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          customText(
+                                            formattedDate,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF6E4B3A),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -905,128 +1336,112 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
                             final service =
                                 booking['services'] as Map<String, dynamic>?;
 
-                            final scheduledStart = DateTime.tryParse(
-                                    booking['scheduled_start'] ?? '')
-                                ?.toLocal();
+                            final parsedStart = DateTime.tryParse(
+                                booking['scheduled_start'] ?? '');
+                            final scheduledStart = parsedStart == null
+                                ? null
+                                : PhTime.fromUtc(parsedStart);
                             final formattedDate = scheduledStart != null
-                                ? DateFormat('MMM d, h:mm a')
+                                ? DateFormat('d MMM yy, h:mm a')
                                     .format(scheduledStart)
                                 : '';
 
-                            return Container(
-                              margin: const EdgeInsets.symmetric(vertical: 4),
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Color(0x33000000),
-                                      blurRadius: 4,
-                                      offset: Offset(0, 2))
-                                ],
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    width: 90,
-                                    height: 90,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(12),
-                                      color: const Color(0xFFDDC7A9),
-                                      image: pet?['profile_picture_url'] != null
-                                          ? DecorationImage(
-                                              image: NetworkImage(
-                                                  pet!['profile_picture_url']),
-                                              fit: BoxFit.cover,
-                                            )
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () async {
+                                final result = await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => PawtnerBookingDetailsScreen(
+                                      booking: booking,
+                                    ),
+                                  ),
+                                );
+                                if (result == true) _loadData();
+                              },
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(vertical: 4),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFFFF),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Color(0x1F000000),
+                                        blurRadius: 4,
+                                        offset: Offset(0, 2))
+                                  ],
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 100,
+                                      height: 100,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        color: const Color(0xFFDDC7A9),
+                                        image:
+                                            pet?['profile_picture_url'] != null
+                                                ? DecorationImage(
+                                                    image: NetworkImage(pet![
+                                                        'profile_picture_url']),
+                                                    fit: BoxFit.cover,
+                                                  )
+                                                : null,
+                                      ),
+                                      child: pet?['profile_picture_url'] == null
+                                          ? const Icon(Icons.pets,
+                                              color: Color(0xFF6E4B3A),
+                                              size: 40)
                                           : null,
                                     ),
-                                    child: pet?['profile_picture_url'] == null
-                                        ? const Icon(Icons.pets,
-                                            color: Color(0xFF6E4B3A), size: 40)
-                                        : null,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        customText(
-                                          service?['service_type'] ?? '',
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF6E4B3A),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        customText(
-                                          service?['service_name'] ?? '',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF6E4B3A),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        customText(
-                                          booking['furrent_id'] == null
-                                              ? '${booking['guest_pet_type'] ?? ''} • ${booking['guest_pet_name'] ?? ''}'
-                                              : '${pet?['type'] ?? ''} • ${pet?['name'] ?? ''}',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF6E4B3A),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            customText(
-                                              formattedDate,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w400,
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            booking['service_name'] ??
+                                                service?['service_name'] ??
+                                                '',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.dosis(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w700,
                                               color: const Color(0xFF6E4B3A),
                                             ),
-                                            TextButton(
-                                              onPressed: () async {
-                                                final result =
-                                                    await Navigator.push(
-                                                  context,
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        PawtnerBookingDetailsScreen(
-                                                      booking: booking,
-                                                    ),
-                                                  ),
-                                                );
-
-                                                if (result == true) {
-                                                  _loadData();
-                                                }
-                                              },
-                                              style: TextButton.styleFrom(
-                                                padding: EdgeInsets.zero,
-                                                minimumSize: const Size(0, 0),
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                              ),
-                                              child: Text(
-                                                "View Details",
-                                                style: GoogleFonts.dosis(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w600,
-                                                  color:
-                                                      const Color(0xFF6E4B3A),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          customText(
+                                            'Furrent: ${booking['furrent_name'] ?? booking['furrents']?['full_name'] ?? booking['guest_name'] ?? ''}',
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF6E4B3A),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          customText(
+                                            booking['furrent_id'] == null
+                                                ? 'Pet: ${booking['guest_pet_name'] ?? ''} (${booking['guest_pet_type'] ?? ''})'
+                                                : 'Pet: ${pet?['name'] ?? ''} (${pet?['type'] ?? ''})',
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF6E4B3A),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          customText(
+                                            formattedDate,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF6E4B3A),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -1079,7 +1494,7 @@ class _PawtnerDashboardScreenState extends State<PawtnerDashboardScreen> {
                 clipBehavior: Clip.none,
                 children: [
                   const Icon(Icons.message),
-                  if (_unreadMessagesCount > 0 || _unreadNotificationsCount > 0)
+                  if (_unreadMessagesCount > 0)
                     Positioned(
                       right: -2,
                       top: -2,

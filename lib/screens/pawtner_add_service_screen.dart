@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/services.dart'; // for input formatters
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'time_segment_input.dart';
 
 class PawtnerAddServiceScreen extends StatefulWidget {
   final String? preselectedServiceType;
@@ -31,15 +32,50 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
 
   bool _isSaving = false;
 
-  Map<String, Map<String, dynamic>> availability = {
-    'Mon': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
-    'Tue': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
-    'Wed': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
-    'Thu': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
-    'Fri': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
-    'Sat': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
-    'Sun': {'start': '9:00 AM', 'end': '7:00 PM', 'enabled': true},
+  // Boarding only
+  String _boardingType = 'Overnight';
+  bool boardingTypeDropdownOpen = false;
+  final LayerLink _boardingTypeLink = LayerLink();
+  String _checkIn = '2:00 PM';
+  String _checkOut = '12:00 PM';
+  String _lateFeeType = 'None';
+  final _lateFeeAmountController = TextEditingController();
+  bool lateFeeDropdownOpen = false;
+  final LayerLink _lateFeeLink = LayerLink();
+  final ScrollController _scrollController = ScrollController();
+
+  String _earlyDropoffType = 'Not allowed';
+  String _earliestDropoff = '10:00 AM';
+  final _earlyDropoffAmountController = TextEditingController();
+  bool earlyDropoffDropdownOpen = false;
+  final LayerLink _earlyDropoffLink = LayerLink();
+
+  // Label shown in the dropdown -> value saved in the database
+  static const Map<String, String> _lateFeeTypes = {
+    'None': 'none',
+    'Per hour': 'per_hour',
+    'Half day': 'half_day',
+    'Full day': 'full_day',
+    'Fixed rate': 'fixed',
   };
+
+  static const Map<String, String> _earlyDropoffTypes = {
+    'Not allowed': 'not_allowed',
+    'Free': 'free',
+    'Fixed fee': 'fixed',
+  };
+
+  // "2:00 PM" -> minutes since midnight
+  int _toMinutes(String display) {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)$', caseSensitive: false)
+        .firstMatch(display.trim());
+    if (m == null) return 0;
+    var h = int.parse(m.group(1)!);
+    final min = int.parse(m.group(2)!);
+    if (h == 12) h = 0;
+    if (m.group(3)!.toUpperCase() == 'PM') h += 12;
+    return h * 60 + min;
+  }
 
   List<String> serviceTypeOptions = ['Grooming', 'Boarding', 'Training'];
 
@@ -60,6 +96,9 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
     setState(() {
       serviceTypeDropdownOpen = which == 'serviceType';
       businessTypeDropdownOpen = which == 'businessType';
+      boardingTypeDropdownOpen = which == 'boardingType';
+      lateFeeDropdownOpen = which == 'lateFee';
+      earlyDropoffDropdownOpen = which == 'earlyDropoff';
     });
     if (which == 'none') {
       _closeDropdownOverlay();
@@ -131,6 +170,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                           color: selected
                               ? const Color(0xFFDDC7A9)
                               : const Color(0xFF6E4B3A),
+                          fontSize: 17,
                           fontWeight: FontWeight.w500),
                     ),
                   ),
@@ -144,12 +184,25 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
     Overlay.of(context).insert(_dropdownOverlay!);
   }
 
+  // Overnight is always 24 hours. Half-day is entered by the Pawtner.
+  void _applyBoardingType(String type) {
+    _boardingType = type;
+    if (type == 'Overnight') {
+      _durationHoursController.text = '24';
+      _durationMinutesController.text = '0';
+    } else {
+      _durationHoursController.clear();
+      _durationMinutesController.clear();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     if (widget.preselectedServiceType != null) {
       serviceType = widget.preselectedServiceType;
       serviceTypeLocked = true;
+      if (serviceType == 'Boarding') _applyBoardingType('Overnight');
     }
   }
 
@@ -163,6 +216,9 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
     _durationMinutesController.dispose();
     _priceController.dispose();
     _maxBookingsController.dispose();
+    _lateFeeAmountController.dispose();
+    _earlyDropoffAmountController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -176,12 +232,30 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
     if (_serviceNameController.text.trim().isEmpty) {
       return 'Please enter a service name.';
     }
+    if (_descriptionController.text.trim().isEmpty) {
+      return 'Please enter a description.';
+    }
 
-    final hours = int.tryParse(_durationHoursController.text) ?? 0;
-    final minutes = int.tryParse(_durationMinutesController.text) ?? 0;
-    final duration = (hours * 60) + minutes;
-    if (duration <= 0) {
-      return 'Please enter a valid duration (hours and/or minutes).';
+    final isOvernight =
+        serviceType == 'Boarding' && _boardingType == 'Overnight';
+    if (!isOvernight) {
+      final hours = int.tryParse(_durationHoursController.text) ?? 0;
+      final minutes = int.tryParse(_durationMinutesController.text) ?? 0;
+      final duration = (hours * 60) + minutes;
+      if (duration <= 0) {
+        return 'Please enter a valid duration (hours and/or minutes).';
+      }
+      if (serviceType == 'Boarding' && duration >= 1440) {
+        return 'Half-day duration must be less than 24 hours.';
+      }
+      if (serviceType == 'Boarding' &&
+          _toMinutes(_checkOut) - _toMinutes(_checkIn) < duration) {
+        final durationText = [
+          if (hours > 0) '$hours ${hours == 1 ? 'hour' : 'hours'}',
+          if (minutes > 0) '$minutes ${minutes == 1 ? 'minute' : 'minutes'}',
+        ].join(' and ');
+        return 'Check-out must be at least $durationText after check-in.';
+      }
     }
 
     final price = double.tryParse(_priceController.text);
@@ -194,10 +268,26 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
       return 'Max bookings per time slot must be at least 1.';
     }
 
-    final hasEnabledDay =
-        availability.values.any((day) => day['enabled'] == true);
-    if (!hasEnabledDay) {
-      return 'Please enable availability for at least one day.';
+    if (serviceType == 'Boarding' &&
+        (_lateFeeType == 'Per hour' || _lateFeeType == 'Fixed rate')) {
+      final amount = double.tryParse(_lateFeeAmountController.text);
+      if (amount == null || amount <= 0) {
+        return 'Please enter a valid late fee amount.';
+      }
+    }
+
+    if (serviceType == 'Boarding' &&
+        _boardingType == 'Overnight' &&
+        _earlyDropoffType != 'Not allowed') {
+      if (_toMinutes(_earliestDropoff) >= _toMinutes(_checkIn)) {
+        return 'Earliest drop-off must be before check-in time.';
+      }
+      if (_earlyDropoffType == 'Fixed fee') {
+        final amount = double.tryParse(_earlyDropoffAmountController.text);
+        if (amount == null || amount <= 0) {
+          return 'Please enter a valid early drop-off fee amount.';
+        }
+      }
     }
 
     return null;
@@ -230,48 +320,58 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
 
     final hours = int.tryParse(_durationHoursController.text) ?? 0;
     final minutes = int.tryParse(_durationMinutesController.text) ?? 0;
-    final duration = (hours * 60) + minutes;
+    final duration = (serviceType == 'Boarding' && _boardingType == 'Overnight')
+        ? 1440
+        : (hours * 60) + minutes;
     final price = double.tryParse(_priceController.text) ?? 0;
     final maxBookingsPerSlot = int.tryParse(_maxBookingsController.text) ?? 1;
 
     try {
-      final serviceResponse = await supabase
-          .from('services')
-          .insert({
-            'pawtner_id': currentUser.id,
-            'service_type': serviceType,
-            'service_subtype': serviceSubType.join(', '),
-            'service_name': _serviceNameController.text.trim(),
-            'description': _descriptionController.text.trim(),
-            'duration_minutes': duration,
-            'price': price,
-            'max_bookings_per_slot': maxBookingsPerSlot,
-            'created_at': DateTime.now().toUtc().toIso8601String(),
-          })
-          .select()
-          .single();
-
-      final serviceId = serviceResponse['id'];
-
-      final availabilityRows = availability.entries
-          .where((day) => day.value['enabled'] == true)
-          .map((day) => {
-                'service_id': serviceId,
-                'day_of_week': day.key,
-                'start_time': day.value['start'],
-                'end_time': day.value['end'],
-                'created_at': DateTime.now().toUtc().toIso8601String(),
-              })
-          .toList();
-
-      if (availabilityRows.isNotEmpty) {
-        try {
-          await supabase.from('service_availability').insert(availabilityRows);
-        } catch (e) {
-          await supabase.from('services').delete().eq('id', serviceId);
-          rethrow;
-        }
+      // "2:00 PM" -> "14:00:00"
+      String toDbTime(String display) {
+        final m = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)$', caseSensitive: false)
+            .firstMatch(display.trim());
+        if (m == null) return '00:00:00';
+        var h = int.parse(m.group(1)!);
+        final min = int.parse(m.group(2)!);
+        final pm = m.group(3)!.toUpperCase() == 'PM';
+        if (h == 12) h = 0;
+        if (pm) h += 12;
+        return '${h.toString().padLeft(2, '0')}:'
+            '${min.toString().padLeft(2, '0')}:00';
       }
+
+      final isBoarding = serviceType == 'Boarding';
+      final lateFeeValue = _lateFeeTypes[_lateFeeType] ?? 'none';
+      final needsAmount = lateFeeValue == 'per_hour' || lateFeeValue == 'fixed';
+      final earlyValue = _boardingType == 'Half-day'
+          ? 'not_allowed'
+          : (_earlyDropoffTypes[_earlyDropoffType] ?? 'not_allowed');
+
+      await supabase.from('services').insert({
+        'pawtner_id': currentUser.id,
+        'service_type': serviceType,
+        'service_subtype': serviceSubType.join(', '),
+        'service_name': _serviceNameController.text.trim(),
+        'description': _descriptionController.text.trim(),
+        'duration_minutes': duration,
+        'price': price,
+        'max_bookings_per_slot': maxBookingsPerSlot,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'check_in_time': isBoarding ? toDbTime(_checkIn) : null,
+        'check_out_time': isBoarding ? toDbTime(_checkOut) : null,
+        'late_fee_type': isBoarding ? lateFeeValue : 'none',
+        'late_fee_amount': isBoarding && needsAmount
+            ? double.tryParse(_lateFeeAmountController.text)
+            : null,
+        'early_dropoff_type': isBoarding ? earlyValue : 'not_allowed',
+        'early_dropoff_time': isBoarding && earlyValue != 'not_allowed'
+            ? toDbTime(_earliestDropoff)
+            : null,
+        'early_dropoff_amount': isBoarding && earlyValue == 'fixed'
+            ? double.tryParse(_earlyDropoffAmountController.text)
+            : null,
+      });
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -331,7 +431,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
           label,
           style: GoogleFonts.dosis(
               color: const Color(0xFF6E4B3A),
-              fontSize: 16,
+              fontSize: 17,
               fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
@@ -358,7 +458,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                       textAlign: TextAlign.center,
                       style: GoogleFonts.dosis(
                           color: const Color(0xFF6E4B3A),
-                          fontSize: 16,
+                          fontSize: 17,
                           fontWeight: FontWeight.w500),
                     ),
                   ),
@@ -388,7 +488,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
 
     if (label.contains('Duration')) {
       inputFormatters.add(FilteringTextInputFormatter.digitsOnly);
-    } else if (label.contains('Price')) {
+    } else if (label.contains('Price') || label.contains('Amount')) {
       inputFormatters
           .add(FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')));
     } else if (label.contains('Max Bookings')) {
@@ -421,7 +521,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                 label,
                 style: GoogleFonts.dosis(
                     color: const Color(0xFF6E4B3A),
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: FontWeight.w600),
               ),
         const SizedBox(height: 8),
@@ -439,11 +539,14 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
           inputFormatters: inputFormatters,
           style: GoogleFonts.dosis(
             color: const Color(0xFF6E4B3A),
+            fontSize: 17,
           ),
           decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xFFFFFFFF),
             prefixText: prefixText,
             prefixStyle:
-                GoogleFonts.dosis(color: const Color(0xFF6E4B3A), fontSize: 16)
+                GoogleFonts.dosis(color: const Color(0xFF6E4B3A), fontSize: 17)
                     .copyWith(fontFamilyFallback: const ['Roboto', 'Arial']),
             contentPadding:
                 const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
@@ -493,6 +596,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
           ),
         ),
         body: SingleChildScrollView(
+          controller: _scrollController,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,6 +618,9 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                   setState(() {
                     serviceType = val[0];
                     serviceSubType.clear();
+                    if (serviceType == 'Boarding') {
+                      _applyBoardingType('Overnight');
+                    }
                   });
                 },
                 enabled: !serviceTypeLocked,
@@ -542,6 +649,24 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                 multiSelect: true,
                 enabled: serviceType != null,
               ),
+              if (serviceType == 'Boarding') ...[
+                const SizedBox(height: 16),
+                _buildDropdown(
+                  label: 'Boarding Type',
+                  layerLink: _boardingTypeLink,
+                  value: [_boardingType],
+                  items: const ['Overnight', 'Half-day'],
+                  dropdownOpen: boardingTypeDropdownOpen,
+                  toggleDropdown: () {
+                    _openOnly(
+                      boardingTypeDropdownOpen ? 'none' : 'boardingType',
+                    );
+                  },
+                  onChanged: (val) {
+                    setState(() => _applyBoardingType(val[0]));
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
               _buildTextField(
                   label: 'Service Name', controller: _serviceNameController),
@@ -556,7 +681,7 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                     'Duration',
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
-                      fontSize: 16,
+                      fontSize: 17,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -565,6 +690,8 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                     children: [
                       Expanded(
                         child: TextField(
+                          readOnly: serviceType == 'Boarding' &&
+                              _boardingType == 'Overnight',
                           onTap: () => _openOnly('none'),
                           controller: _durationHoursController,
                           keyboardType: TextInputType.number,
@@ -573,12 +700,18 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                           ],
                           style: GoogleFonts.dosis(
                             color: const Color(0xFF6E4B3A),
+                            fontSize: 17,
                           ),
                           decoration: InputDecoration(
+                            filled: true,
+                            fillColor: serviceType == 'Boarding' &&
+                                    _boardingType == 'Overnight'
+                                ? const Color(0xFFEEEEEE)
+                                : const Color(0xFFFFFFFF),
                             hintText: 'Hours',
                             hintStyle: GoogleFonts.dosis(
                               color: const Color(0xFFBDBDBD),
-                              fontSize: 16,
+                              fontSize: 17,
                               fontWeight: FontWeight.w400,
                             ),
                             contentPadding: const EdgeInsets.symmetric(
@@ -609,6 +742,8 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: TextField(
+                          readOnly: serviceType == 'Boarding' &&
+                              _boardingType == 'Overnight',
                           onTap: () => _openOnly('none'),
                           controller: _durationMinutesController,
                           keyboardType: TextInputType.number,
@@ -617,12 +752,18 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                           ],
                           style: GoogleFonts.dosis(
                             color: const Color(0xFF6E4B3A),
+                            fontSize: 17,
                           ),
                           decoration: InputDecoration(
+                            filled: true,
+                            fillColor: serviceType == 'Boarding' &&
+                                    _boardingType == 'Overnight'
+                                ? const Color(0xFFEEEEEE)
+                                : const Color(0xFFFFFFFF),
                             hintText: 'Minutes',
                             hintStyle: GoogleFonts.dosis(
                               color: const Color(0xFFBDBDBD),
-                              fontSize: 16,
+                              fontSize: 17,
                               fontWeight: FontWeight.w400,
                             ),
                             contentPadding: const EdgeInsets.symmetric(
@@ -665,407 +806,203 @@ class _PawtnerAddServiceScreenState extends State<PawtnerAddServiceScreen> {
                   label: 'Max Bookings Per Time Slot',
                   controller: _maxBookingsController,
                   keyboardType: TextInputType.number),
-              const SizedBox(height: 4),
-              const SizedBox(height: 16),
-              const Divider(color: Colors.grey),
-              const SizedBox(height: 16),
-              Text(
-                'Service Availability',
-                style: GoogleFonts.dosis(
-                    color: const Color(0xFF6E4B3A),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 16),
-              ...availability.entries.map((entry) {
-                final day = entry.key;
-                final dayData = entry.value;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 60,
-                        child: Text(
-                          day,
-                          style: GoogleFonts.dosis(
-                              color: const Color(0xFF6E4B3A),
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 24),
-                          child: _TimeSegmentInput(
-                            key: ValueKey('$day-start'),
-                            initialTime: dayData['start'],
-                            onClosingDropdowns: () => _openOnly('none'),
-                            onChanged: (newTime) {
-                              setState(() {
-                                dayData['start'] = newTime;
-                              });
-                            },
+              if (serviceType == 'Boarding') ...[
+                const SizedBox(height: 16),
+                const Divider(color: Color(0xFFBDBDBD)),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Check-in',
+                            style: GoogleFonts.dosis(
+                                color: const Color(0xFF6E4B3A),
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600),
                           ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 16),
-                          child: _TimeSegmentInput(
-                            key: ValueKey('$day-end'),
-                            initialTime: dayData['end'],
-                            onClosingDropdowns: () => _openOnly('none'),
-                            onChanged: (newTime) {
-                              setState(() {
-                                dayData['end'] = newTime;
-                              });
-                            },
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: TimeSegmentInput(
+                              key: const ValueKey('check-in'),
+                              initialTime: _checkIn,
+                              onClosingDropdowns: () => _openOnly('none'),
+                              onChanged: (t) => setState(() => _checkIn = t),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      Switch(
-                        value: dayData['enabled'],
-                        activeThumbColor: const Color(0xFF6E4B3A),
-                        onChanged: (val) {
-                          _openOnly('none');
-
-                          setState(() {
-                            dayData['enabled'] = val;
-                          });
-                        },
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Check-out',
+                            style: GoogleFonts.dosis(
+                                color: const Color(0xFF6E4B3A),
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: TimeSegmentInput(
+                              key: const ValueKey('check-out'),
+                              initialTime: _checkOut,
+                              onClosingDropdowns: () => _openOnly('none'),
+                              onChanged: (t) => setState(() => _checkOut = t),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+                if (_boardingType == 'Overnight') ...[
+                  const SizedBox(height: 16),
+                  _buildDropdown(
+                    label: 'Early Drop-off',
+                    layerLink: _earlyDropoffLink,
+                    value: [_earlyDropoffType],
+                    items: _earlyDropoffTypes.keys.toList(),
+                    dropdownOpen: earlyDropoffDropdownOpen,
+                    toggleDropdown: () {
+                      final opening = !earlyDropoffDropdownOpen;
+                      _openOnly(opening ? 'earlyDropoff' : 'none');
+                      if (opening) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!mounted || !_scrollController.hasClients) {
+                            return;
+                          }
+                          _scrollController.animateTo(
+                            _scrollController.position.maxScrollExtent,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeOut,
+                          );
+                        });
+                      }
+                    },
+                    onChanged: (val) {
+                      setState(() => _earlyDropoffType = val[0]);
+                    },
                   ),
-                );
-              }).toList(),
+                  // Room to scroll so all 3 options fit below the field
+                  if (earlyDropoffDropdownOpen) const SizedBox(height: 160),
+                  if (_earlyDropoffType != 'Not allowed') ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      'Earliest Drop-off',
+                      style: GoogleFonts.dosis(
+                          color: const Color(0xFF6E4B3A),
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: TimeSegmentInput(
+                        key: const ValueKey('earliest-dropoff'),
+                        initialTime: _earliestDropoff,
+                        onClosingDropdowns: () => _openOnly('none'),
+                        onChanged: (t) => setState(() => _earliestDropoff = t),
+                      ),
+                    ),
+                  ],
+                  if (_earlyDropoffType == 'Fixed fee') ...[
+                    const SizedBox(height: 16),
+                    _buildTextField(
+                      label: 'Early Drop-off Fee Amount',
+                      controller: _earlyDropoffAmountController,
+                      keyboardType: TextInputType.number,
+                      prefixText: '₱ ',
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 16),
+                _buildDropdown(
+                  label: 'Late Pick-up Fee',
+                  layerLink: _lateFeeLink,
+                  value: [_lateFeeType],
+                  items: _lateFeeTypes.keys.toList(),
+                  dropdownOpen: lateFeeDropdownOpen,
+                  toggleDropdown: () {
+                    final opening = !lateFeeDropdownOpen;
+                    _openOnly(opening ? 'lateFee' : 'none');
+                    if (opening) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted || !_scrollController.hasClients) return;
+                        _scrollController.animateTo(
+                          _scrollController.position.maxScrollExtent,
+                          duration: const Duration(milliseconds: 250),
+                          curve: Curves.easeOut,
+                        );
+                      });
+                    }
+                  },
+                  onChanged: (val) {
+                    setState(() => _lateFeeType = val[0]);
+                  },
+                ),
+                // Room to scroll so all 5 options fit below the field
+                if (lateFeeDropdownOpen) const SizedBox(height: 260),
+                if (_lateFeeType == 'Per hour' ||
+                    _lateFeeType == 'Fixed rate') ...[
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    label: _lateFeeType == 'Per hour'
+                        ? 'Late Fee Amount (per hour)'
+                        : 'Late Fee Amount',
+                    controller: _lateFeeAmountController,
+                    keyboardType: TextInputType.number,
+                    prefixText: '₱ ',
+                  ),
+                ],
+              ],
             ],
           ),
         ),
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF8B0000),
-                    ),
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    child: Text(
-                      'Cancel',
-                      style: GoogleFonts.dosis(
-                        color: const Color(0xFFF8F8F8),
-                        fontWeight: FontWeight.w600,
+            child: SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6E4B3A),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: _isSaving ? null : _saveService,
+                child: _isSaving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFDDC7A9),
+                        ),
+                      )
+                    : Text(
+                        'Save Changes',
+                        style: GoogleFonts.dosis(
+                          color: const Color(0xFFDDC7A9),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 18,
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6E4B3A),
-                    ),
-                    onPressed: _isSaving ? null : _saveService,
-                    child: _isSaving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Color(0xFFDDC7A9),
-                            ),
-                          )
-                        : Text(
-                            'Save Changes',
-                            style: GoogleFonts.dosis(
-                              color: const Color(0xFFDDC7A9),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TimeSegmentInput extends StatefulWidget {
-  final String initialTime;
-  final ValueChanged<String> onChanged;
-  final VoidCallback? onClosingDropdowns;
-
-  const _TimeSegmentInput({
-    super.key,
-    required this.initialTime,
-    required this.onChanged,
-    this.onClosingDropdowns,
-  });
-
-  @override
-  State<_TimeSegmentInput> createState() => _TimeSegmentInputState();
-}
-
-class _TimeSegmentInputState extends State<_TimeSegmentInput> {
-  bool _editing = false;
-  String _displayTime = '';
-
-  late final TextEditingController _hourCtrl;
-  late final TextEditingController _minuteCtrl;
-  late final TextEditingController _periodCtrl;
-
-  final FocusNode _hourFocus = FocusNode(debugLabel: 'time-hour');
-  final FocusNode _minuteFocus = FocusNode(debugLabel: 'time-minute');
-  final FocusNode _periodFocus = FocusNode(debugLabel: 'time-period');
-  final FocusScopeNode _scopeNode = FocusScopeNode(debugLabel: 'time-scope');
-
-  @override
-  void initState() {
-    super.initState();
-    _displayTime = widget.initialTime;
-    final parsed = _parse(_displayTime);
-    _hourCtrl = TextEditingController(text: parsed.hour);
-    _minuteCtrl = TextEditingController(text: parsed.minute);
-    _periodCtrl = TextEditingController(text: parsed.period);
-    _scopeNode.addListener(_handleScopeFocusChange);
-  }
-
-  ({String hour, String minute, String period}) _parse(String time) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)$', caseSensitive: false)
-        .firstMatch(time.trim());
-    if (match != null) {
-      return (
-        hour: match.group(1)!,
-        minute: match.group(2)!,
-        period: match.group(3)!.toUpperCase(),
-      );
-    }
-    return (hour: '9', minute: '00', period: 'AM');
-  }
-
-  void _handleScopeFocusChange() {
-    if (!_scopeNode.hasFocus && _editing) {
-      _commit();
-    }
-  }
-
-  void _commit() {
-    int hour = int.tryParse(_hourCtrl.text) ?? 9;
-    if (hour < 1) hour = 1;
-    if (hour > 12) hour = 12;
-
-    int minute = int.tryParse(_minuteCtrl.text) ?? 0;
-    if (minute < 0) minute = 0;
-    if (minute > 59) minute = 59;
-
-    String period = _periodCtrl.text.toUpperCase();
-    if (period != 'AM' && period != 'PM') period = 'AM';
-
-    final formatted = '$hour:${minute.toString().padLeft(2, '0')} $period';
-
-    _hourCtrl.text = hour.toString();
-    _minuteCtrl.text = minute.toString().padLeft(2, '0');
-    _periodCtrl.text = period;
-
-    if (!mounted) {
-      _displayTime = formatted;
-      _editing = false;
-      widget.onChanged(formatted);
-      return;
-    }
-
-    setState(() {
-      _displayTime = formatted;
-      _editing = false;
-    });
-
-    widget.onChanged(formatted);
-  }
-
-  void _startEditing() {
-    widget.onClosingDropdowns?.call();
-
-    final parsed = _parse(_displayTime);
-    _hourCtrl.text = parsed.hour;
-    _minuteCtrl.text = parsed.minute;
-    _periodCtrl.text = parsed.period;
-
-    setState(() {
-      _editing = true;
-    });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _hourFocus.requestFocus();
-      _hourCtrl.selection =
-          TextSelection(baseOffset: 0, extentOffset: _hourCtrl.text.length);
-    });
-  }
-
-  @override
-  void dispose() {
-    _scopeNode.removeListener(_handleScopeFocusChange);
-    _hourFocus.dispose();
-    _minuteFocus.dispose();
-    _periodFocus.dispose();
-    _scopeNode.dispose();
-    _hourCtrl.dispose();
-    _minuteCtrl.dispose();
-    _periodCtrl.dispose();
-    super.dispose();
-  }
-
-  void _onHourChanged(String val) {
-    if (val.isEmpty) return;
-    final n = int.tryParse(val) ?? 0;
-    final shouldAdvance = val.length == 2 || n >= 2;
-    if (shouldAdvance) {
-      if (val.length == 2 && n > 12) {
-        _hourCtrl.text = '12';
-      }
-      if (val.length == 1 && n == 0) {
-        return;
-      }
-      _minuteFocus.requestFocus();
-      _minuteCtrl.selection =
-          TextSelection(baseOffset: 0, extentOffset: _minuteCtrl.text.length);
-    }
-  }
-
-  void _onMinuteChanged(String val) {
-    if (val.isEmpty) return;
-    final n = int.tryParse(val) ?? 0;
-    final shouldAdvance = val.length == 2 || n >= 6;
-    if (shouldAdvance) {
-      if (val.length == 2 && n > 59) {
-        _minuteCtrl.text = '59';
-      }
-      _periodFocus.requestFocus();
-      _periodCtrl.selection =
-          TextSelection(baseOffset: 0, extentOffset: _periodCtrl.text.length);
-    }
-  }
-
-  Widget _segment({
-    required TextEditingController controller,
-    required FocusNode focusNode,
-    required int maxLength,
-    required List<TextInputFormatter> formatters,
-    required ValueChanged<String> onTextChanged,
-    double width = 22,
-  }) {
-    return SizedBox(
-      width: width,
-      child: TextField(
-        controller: controller,
-        focusNode: focusNode,
-        maxLength: maxLength,
-        textAlign: TextAlign.center,
-        keyboardType: TextInputType.text,
-        inputFormatters: formatters,
-        style: GoogleFonts.dosis(
-          color: const Color(0xFF6E4B3A),
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-        ),
-        decoration: const InputDecoration(
-          counterText: '',
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(vertical: 4),
-          border: InputBorder.none,
-        ),
-        onChanged: onTextChanged,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!_editing) {
-      return GestureDetector(
-        onTap: _startEditing,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFF6E4B3A)),
-            color: Colors.white,
-          ),
-          child: Text(
-            _displayTime,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.dosis(
-              color: const Color(0xFF6E4B3A),
-              fontSize: 14,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return FocusScope(
-      node: _scopeNode,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFF6E4B3A), width: 1.4),
-          color: Colors.white,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _segment(
-              controller: _hourCtrl,
-              focusNode: _hourFocus,
-              maxLength: 2,
-              formatters: [FilteringTextInputFormatter.digitsOnly],
-              onTextChanged: _onHourChanged,
-            ),
-            Text(
-              ':',
-              style: GoogleFonts.dosis(
-                  color: const Color(0xFF6E4B3A),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600),
-            ),
-            _segment(
-              controller: _minuteCtrl,
-              focusNode: _minuteFocus,
-              maxLength: 2,
-              formatters: [FilteringTextInputFormatter.digitsOnly],
-              onTextChanged: _onMinuteChanged,
-            ),
-            const SizedBox(width: 4),
-            _segment(
-              controller: _periodCtrl,
-              focusNode: _periodFocus,
-              maxLength: 2,
-              width: 30,
-              formatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[AaPp]')),
-                TextInputFormatter.withFunction((oldValue, newValue) {
-                  if (newValue.text.isEmpty) return newValue;
-                  final letter =
-                      newValue.text[newValue.text.length - 1].toUpperCase();
-                  final period = letter == 'P' ? 'PM' : 'AM';
-                  return TextEditingValue(
-                    text: period,
-                    selection: TextSelection.collapsed(offset: period.length),
-                  );
-                }),
-              ],
-              onTextChanged: (_) {},
-            ),
-          ],
         ),
       ),
     );

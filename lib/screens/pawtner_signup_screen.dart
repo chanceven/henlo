@@ -8,6 +8,7 @@ import 'terms_and_conditions_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'signin_screen.dart';
 import 'otp_screen.dart';
+import 'time_segment_input.dart';
 
 class PawtnerSignUpScreen extends StatefulWidget {
   const PawtnerSignUpScreen({super.key});
@@ -66,6 +67,56 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
   int _currentStep = 1;
   bool isLoading = false;
   bool agreeTerms = false;
+
+  static const List<String> _days = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
+
+  final Map<String, Map<String, dynamic>> _hours = {
+    for (final d in _days)
+      d: {'open': '9:00 AM', 'close': '7:00 PM', 'enabled': true},
+  };
+
+  // "9:00 AM" -> minutes since midnight
+  int _toMinutes(String display) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)$', caseSensitive: false)
+        .firstMatch(display.trim());
+    if (match == null) return 0;
+    var h = int.parse(match.group(1)!);
+    final m = int.parse(match.group(2)!);
+    final pm = match.group(3)!.toUpperCase() == 'PM';
+    if (h == 12) h = 0;
+    if (pm) h += 12;
+    return h * 60 + m;
+  }
+
+  // Groups days with the same hours, e.g. Mon–Fri / 9:00 AM – 7:00 PM
+  List<MapEntry<String, String>> _groupedHours() {
+    String valueFor(String day) {
+      final d = _hours[day]!;
+      return d['enabled'] == true ? "${d['open']} – ${d['close']}" : "Closed";
+    }
+
+    final groups = <MapEntry<String, String>>[];
+    var i = 0;
+    while (i < _days.length) {
+      final value = valueFor(_days[i]);
+      var j = i;
+      while (j + 1 < _days.length && valueFor(_days[j + 1]) == value) {
+        j++;
+      }
+      final label = i == j ? _days[i] : "${_days[i]}–${_days[j]}";
+      groups.add(MapEntry(label, value));
+      i = j + 1;
+    }
+    return groups;
+  }
 
   bool _isValidContactNumber(String value) {
     final trimmed = value.trim();
@@ -165,6 +216,46 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
     Overlay.of(context).insert(_activeDropdownOverlay!);
   }
 
+  Widget _passwordRequirement(String label, bool met) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            met ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 18,
+            color: met ? const Color(0xFF2E7D32) : const Color(0xFFBDBDBD),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: GoogleFonts.dosis(
+              fontSize: 15,
+              color: met ? const Color(0xFF6E4B3A) : const Color(0xFF9E9E9E),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _passwordChecklist() {
+    final value = _passwordCtrl.text.trim();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _passwordRequirement('At least 10 characters', value.length >= 10),
+          _passwordRequirement(
+              'At least one letter', value.contains(RegExp(r'[a-zA-Z]'))),
+          _passwordRequirement(
+              'At least one number', value.contains(RegExp(r'[0-9]'))),
+        ],
+      ),
+    );
+  }
+
   InputDecoration buildInputDecoration(String hint, IconData? icon) {
     return InputDecoration(
       prefixIcon:
@@ -186,6 +277,23 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
         borderRadius: BorderRadius.circular(16),
         borderSide: const BorderSide(color: Color(0xFF6E4B3A), width: 1.5),
       ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF8B0000), width: 1),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF8B0000), width: 1.5),
+      ),
+      errorStyle: GoogleFonts.dosis(
+        fontSize: 14,
+        color: const Color(0xFF8B0000),
+      ),
+      counterStyle: GoogleFonts.dosis(
+        fontSize: 13,
+        color: const Color(0xFF9E9E9E),
+      ),
+      errorMaxLines: 2,
       contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
     );
   }
@@ -447,7 +555,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
     });
   }
 
-  void _goToReviewStep() {
+  void _goToHoursStep() {
     if (businessNameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -543,6 +651,49 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
     });
   }
 
+  Future<void> _goToReviewStep() async {
+    // Finish any time being typed before checking it.
+    FocusScope.of(context).unfocus();
+    await Future.delayed(Duration.zero);
+    if (!mounted) return;
+
+    String? hoursError;
+    if (!_hours.values.any((d) => d['enabled'] == true)) {
+      hoursError = "Please open at least one day.";
+    } else {
+      for (final day in _days) {
+        final d = _hours[day]!;
+        if (d['enabled'] != true) continue;
+        if (_toMinutes(d['close']) <= _toMinutes(d['open'])) {
+          hoursError = "$day: closing time must be after opening time.";
+          break;
+        }
+      }
+    }
+
+    if (hoursError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
+          content: Text(
+            hoursError,
+            style: GoogleFonts.dosis(
+              color: const Color(0xFFDDC7A9),
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFF6E4B3A),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _currentStep = 4;
+    });
+  }
+
   void _goToAccountStep() {
     setState(() {
       _currentStep = 1;
@@ -551,7 +702,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
 
   Widget _buildStepIndicator() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(45, 32, 45, 8),
+      padding: const EdgeInsets.fromLTRB(24, 32, 24, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -575,7 +726,17 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                   : const Color(0xFFE0E0E0),
             ),
           ),
-          _buildStepWithLabel(3, "Review"),
+          _buildStepWithLabel(3, "Hours"),
+          Expanded(
+            child: Container(
+              height: 3,
+              margin: const EdgeInsets.only(top: 14),
+              color: _currentStep >= 4
+                  ? const Color(0xFF6E4B3A)
+                  : const Color(0xFFE0E0E0),
+            ),
+          ),
+          _buildStepWithLabel(4, "Review"),
         ],
       ),
     );
@@ -632,6 +793,8 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
       case 2:
         return _buildBusinessStep();
       case 3:
+        return _buildHoursStep();
+      case 4:
         return _buildReviewStep();
       default:
         return _buildAccountStep();
@@ -656,7 +819,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 60),
+                      const SizedBox(height: 40),
                       Form(
                         key: _formKey,
                         child: Column(
@@ -741,29 +904,19 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                             TextFormField(
                               controller: _passwordCtrl,
                               obscureText: !_showPassword,
-                              textCapitalization: TextCapitalization.sentences,
                               maxLength: 32,
+                              onChanged: (_) => setState(() {}),
                               validator: (value) {
                                 if (value == null || value.trim().isEmpty) {
                                   return 'Please enter your password';
                                 }
 
-                                if (value.trim().length < 8) {
-                                  return 'Password must be at least 8 characters';
-                                }
-
-                                if (value.trim().length > 32) {
-                                  return 'Password must not exceed 32 characters';
-                                }
-
-                                if (!value.trim().contains(RegExp(r'[0-9]'))) {
-                                  return 'Password must contain at least one number';
-                                }
-
-                                if (!value
-                                    .trim()
-                                    .contains(RegExp(r'[a-zA-Z]'))) {
-                                  return 'Password must contain at least one letter';
+                                final v = value.trim();
+                                if (v.length < 10 ||
+                                    v.length > 32 ||
+                                    !v.contains(RegExp(r'[0-9]')) ||
+                                    !v.contains(RegExp(r'[a-zA-Z]'))) {
+                                  return 'Password does not meet the requirements';
                                 }
 
                                 return null;
@@ -790,11 +943,11 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                                 color: const Color(0xFF6E4B3A),
                               ),
                             ),
+                            _passwordChecklist(),
                             const SizedBox(height: 16),
                             TextFormField(
                               controller: _confirmCtrl,
                               obscureText: !_showConfirm,
-                              textCapitalization: TextCapitalization.sentences,
                               validator: (value) {
                                 if (value == null || value.trim().isEmpty) {
                                   return 'Please confirm your password';
@@ -854,7 +1007,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 60, 24, 16),
+                padding: const EdgeInsets.fromLTRB(24, 40, 24, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1073,7 +1226,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                   width: double.infinity,
                   height: 52,
                   child: ElevatedButton(
-                    onPressed: isLoading ? null : _goToReviewStep,
+                    onPressed: isLoading ? null : _goToHoursStep,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF6E4B3A),
                       foregroundColor: const Color(0xFFDDC7A9),
@@ -1100,9 +1253,122 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
     );
   }
 
+  Widget _buildHoursStep() {
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      backgroundColor: const Color(0xFFF8F8F8),
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 40, 24, 16),
+                child: Column(
+                  children: _days.map((day) {
+                    final d = _hours[day]!;
+                    final enabled = d['enabled'] == true;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 48,
+                            child: Text(
+                              day,
+                              style: GoogleFonts.dosis(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF6E4B3A),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: SizedBox(
+                                height: 52,
+                                child: TimeSegmentInput(
+                                  key: ValueKey('signup-$day-open'),
+                                  initialTime: d['open'],
+                                  enabled: enabled,
+                                  borderColor: const Color(0x4D6E4B3A),
+                                  borderRadius: 16,
+                                  onChanged: (t) =>
+                                      setState(() => d['open'] = t),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: SizedBox(
+                                height: 52,
+                                child: TimeSegmentInput(
+                                  key: ValueKey('signup-$day-close'),
+                                  initialTime: d['close'],
+                                  enabled: enabled,
+                                  borderColor: const Color(0x4D6E4B3A),
+                                  borderRadius: 16,
+                                  onChanged: (t) =>
+                                      setState(() => d['close'] = t),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Switch(
+                            value: enabled,
+                            activeThumbColor: const Color(0xFF6E4B3A),
+                            onChanged: (val) {
+                              FocusScope.of(context).unfocus();
+                              setState(() => d['enabled'] = val);
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+
+            // Continue button pinned to bottom
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    onPressed: _goToReviewStep,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6E4B3A),
+                      foregroundColor: const Color(0xFFDDC7A9),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: Text(
+                      "Continue",
+                      style: GoogleFonts.dosis(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFFDDC7A9)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.only(top: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1111,9 +1377,9 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
             child: Text(
               label,
               style: GoogleFonts.dosis(
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: FontWeight.w500,
-                color: const Color(0xFF6E4B3A),
+                color: const Color(0xFF8C7A70),
               ),
             ),
           ),
@@ -1122,7 +1388,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
               value.isEmpty ? "—" : value,
               style: GoogleFonts.dosis(
                 fontSize: 16,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w600,
                 color: const Color(0xFF6E4B3A),
               ),
             ),
@@ -1202,6 +1468,23 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
             typeOfService: selectedServices.join(", "),
             businessType: selectedBusinessTypes.join(", "),
             availableAreas: selectedAreas.join(", "),
+            storeHours: _days.map((day) {
+              final d = _hours[day]!;
+              // "9:00 AM" -> "09:00:00"
+              String toDb(String display) {
+                final total = _toMinutes(display);
+                final h = (total ~/ 60).toString().padLeft(2, '0');
+                final m = (total % 60).toString().padLeft(2, '0');
+                return '$h:$m:00';
+              }
+
+              return {
+                'day_of_week': day,
+                'is_open': d['enabled'] == true,
+                'open_time': toDb(d['open']),
+                'close_time': toDb(d['close']),
+              };
+            }).toList(),
           ),
         ),
       );
@@ -1243,12 +1526,17 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                   children: [
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFFFFF),
-                        border: Border.all(
-                            color: const Color(0xFF6E4B3A), width: 1.5),
                         borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1F000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1256,28 +1544,43 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                           Text(
                             "Account Details",
                             style: GoogleFonts.dosis(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
                               color: const Color(0xFF6E4B3A),
                             ),
                           ),
-                          const SizedBox(height: 8),
                           _buildRow("Full Name", _nameCtrl.text),
                           _buildRow("Email", _emailCtrl.text),
                           _buildRow("Contact Number", _contactCtrl.text),
-                          const Divider(
-                              color: Color(0xFF6E4B3A),
-                              thickness: 1,
-                              height: 24),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFFFF),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1F000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
                             "Business Details",
                             style: GoogleFonts.dosis(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
                               color: const Color(0xFF6E4B3A),
                             ),
                           ),
-                          const SizedBox(height: 8),
                           _buildRow(
                               "Business Name", businessNameController.text),
                           _buildRow(
@@ -1292,7 +1595,39 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFFFF),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1F000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "Store Hours",
+                            style: GoogleFonts.dosis(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF6E4B3A),
+                            ),
+                          ),
+                          ..._groupedHours().map(
+                            (g) => _buildRow(g.key, g.value),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1393,18 +1728,21 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF6E4B3A),
                       foregroundColor: const Color(0xFFDDC7A9),
+                      disabledBackgroundColor: const Color(0xFFE0E0E0),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14)),
                     ),
                     child: isLoading
                         ? const CircularProgressIndicator(
-                            color: Color(0xFFDDC7A9))
+                            color: Color(0xFF6E4B3A))
                         : Text(
                             "Create Account",
                             style: GoogleFonts.dosis(
                               fontSize: 18,
                               fontWeight: FontWeight.w600,
-                              color: const Color(0xFFDDC7A9),
+                              color: agreeTerms
+                                  ? const Color(0xFFDDC7A9)
+                                  : const Color(0xFF9E9E9E),
                             ),
                           ),
                   ),
@@ -1424,7 +1762,9 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
 
-        if (_currentStep == 3) {
+        if (_currentStep == 4) {
+          setState(() => _currentStep = 3);
+        } else if (_currentStep == 3) {
           _goToBusinessStep();
         } else if (_currentStep == 2) {
           _goToAccountStep();
@@ -1449,7 +1789,9 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                 color: Color(0xFF6E4B3A),
               ),
               onPressed: () {
-                if (_currentStep == 3) {
+                if (_currentStep == 4) {
+                  setState(() => _currentStep = 3);
+                } else if (_currentStep == 3) {
                   _goToBusinessStep();
                 } else if (_currentStep == 2) {
                   _goToAccountStep();
@@ -1479,7 +1821,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
           bottomNavigationBar: _currentStep == 1
               ? SafeArea(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(16, 40, 16, 16),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [

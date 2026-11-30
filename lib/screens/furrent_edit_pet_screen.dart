@@ -63,7 +63,7 @@ class _FurrentEditPetScreenState extends State<FurrentEditPetScreen> {
   final GlobalKey _yearKey = GlobalKey();
 
   final List<String> petTypes = ['Dog', 'Cat'];
-  final List<String> genders = ['Boy', 'Girl'];
+  final List<String> genders = ['Male', 'Female'];
   final List<String> months = [
     'January',
     'February',

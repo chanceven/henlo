@@ -342,7 +342,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   Widget _buildBottomButton() {
     return SizedBox(
       width: double.infinity,
-      height: 52,
+      height: 50,
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
           backgroundColor: _currentStep == 2
@@ -438,38 +438,46 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           context: context,
           builder: (context) => AlertDialog(
             backgroundColor: const Color(0xFFF8F8F8),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Are you sure you want to delete this account?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.dosis(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 16,
-                    color: const Color(0xFF6E4B3A),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+            contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+            actionsPadding: const EdgeInsets.only(bottom: 28),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Are you sure you want to delete your account?',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.dosis(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 18,
+                      color: const Color(0xFF6E4B3A),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'This action cannot be undone.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.dosis(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 15,
-                    color: const Color(0xFF6E4B3A),
+                  const SizedBox(height: 8),
+                  Text(
+                    'This action cannot be undone.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.dosis(
+                      fontWeight: FontWeight.w500,
+                      fontSize: 16,
+                      color: const Color(0xFF6E4B3A),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             actionsAlignment: MainAxisAlignment.center,
             actions: [
               SizedBox(
-                width: 120,
+                width: 140,
                 height: 40,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF6E4B3A),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () => Navigator.pop(context, false),
                   child: Text(
@@ -484,11 +492,13 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
               ),
               const SizedBox(width: 12),
               SizedBox(
-                width: 120,
+                width: 140,
                 height: 40,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF8B0000),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () => Navigator.pop(context, true),
                   child: Text(

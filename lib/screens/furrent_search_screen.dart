@@ -46,14 +46,17 @@ class _FurrentSearchScreenState extends State<FurrentSearchScreen> {
       final services = await supabase
           .from('services')
           .select(
-              'id, service_name, service_type, pawtner_id, pawtners!inner(business_name)')
+              'id, service_name, service_type, pawtner_id, pawtners!inner(business_name, verified)')
+          .eq('pawtners.verified', true)
           .ilike('service_name', '%$escapedQuery%')
+          .eq('is_public', true)
           .limit(10);
 
       // Search pawtners
       final pawtners = await supabase
           .from('pawtners')
           .select('id, full_name, business_name')
+          .eq('verified', true)
           .or('full_name.ilike.%$escapedQuery%,business_name.ilike.%$escapedQuery%')
           .limit(10);
 

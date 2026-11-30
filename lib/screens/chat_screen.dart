@@ -88,6 +88,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String get userId => supabase.auth.currentUser!.id;
 
   bool _isBlocked = false;
+  bool _otherUnverified = false;
+
+  Future<void> _checkOtherVerified() async {
+    if (widget.currentUserType != 'furrent') return;
+    try {
+      final res = await supabase
+          .from('pawtners')
+          .select('verified')
+          .eq('id', widget.otherUserId)
+          .maybeSingle();
+      if (!mounted) return;
+      setState(() => _otherUnverified = res != null && res['verified'] != true);
+    } catch (e) {
+      debugPrint('Error checking pawtner verification: $e');
+    }
+  }
 
   Future<void> _checkBlocked() async {
     try {
@@ -119,6 +135,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     _conversationId = widget.conversationId;
     _checkBlocked();
+    _checkOtherVerified();
 
     WidgetsBinding.instance.addObserver(this);
     if (_conversationId != null) {
@@ -129,6 +146,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _markConversationRead();
     WidgetsBinding.instance.removeObserver(this);
     if (_channel != null) {
       supabase.removeChannel(_channel!);
@@ -173,13 +191,34 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         messages = List<Map<String, dynamic>>.from(res);
       });
 
+      await _markConversationRead();
+    } catch (e) {
+      debugPrint('Error loading messages: $e');
+    }
+  }
+
+  Future<void> _markConversationRead() async {
+    final convoId = _conversationId;
+    final currentUserId = supabase.auth.currentUser?.id;
+    if (convoId == null || currentUserId == null) return;
+
+    final unreadColumn = widget.currentUserType == 'furrent'
+        ? 'unread_count_furrent'
+        : 'unread_count_pawtner';
+
+    try {
       await supabase
           .from('messages')
           .update({'is_read': true})
-          .eq('conversation_id', _conversationId!)
-          .neq('sender_id', userId);
+          .eq('conversation_id', convoId)
+          .neq('sender_id', currentUserId)
+          .eq('is_read', false);
+
+      await supabase
+          .from('conversations')
+          .update({unreadColumn: 0}).eq('id', convoId);
     } catch (e) {
-      debugPrint('Error loading messages: $e');
+      debugPrint('Error marking conversation read: $e');
     }
   }
 
@@ -199,9 +238,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ),
           callback: (payload) {
             final newMessage = payload.newRecord;
+            if (!mounted) return;
             setState(() {
               messages.add(newMessage);
             });
+            if (newMessage['sender_id'] != supabase.auth.currentUser?.id) {
+              _markConversationRead();
+            }
           },
         )
         .onPostgresChanges(
@@ -436,94 +479,132 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFFF8F8F8),
-          title: Text(
-            'Report ${widget.otherUserName}',
-            style: GoogleFonts.dosis(
-              color: const Color(0xFF6E4B3A),
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ...reasons.map(
-                  (r) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      selectedReason == r
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked,
-                      color: const Color(0xFF6E4B3A),
-                      size: 20,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+          actionsPadding: const EdgeInsets.only(bottom: 28),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Center(
+                    child: Icon(
+                      Icons.gpp_maybe_outlined,
+                      color: Color(0xFF8B0000),
+                      size: 48,
                     ),
-                    title: Text(
-                      r,
+                  ),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Text(
+                      'Report ${widget.otherUserName}',
+                      textAlign: TextAlign.center,
                       style: GoogleFonts.dosis(
                         color: const Color(0xFF6E4B3A),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    onTap: () => setDialogState(() => selectedReason = r),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  maxLines: 3,
-                  maxLength: 500,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (v) => details = v,
-                  style: GoogleFonts.dosis(
-                    color: const Color(0xFF6E4B3A),
-                    fontSize: 16, // <-- TYPED TEXT SIZE
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'Additional details (optional)',
-                    hintStyle: GoogleFonts.dosis(
-                      color: const Color(0xFFBDBDBD),
-                      fontSize: 15,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: const BorderSide(color: Color(0xFF6E4B3A)),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: const BorderSide(color: Color(0xFF6E4B3A)),
-                      borderRadius: BorderRadius.circular(12),
+                  const SizedBox(height: 12),
+                  ...reasons.map(
+                    (r) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        selectedReason == r
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: const Color(0xFF6E4B3A),
+                        size: 20,
+                      ),
+                      title: Text(
+                        r,
+                        style: GoogleFonts.dosis(
+                          color: const Color(0xFF6E4B3A),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      onTap: () => setDialogState(() => selectedReason = r),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    maxLines: 3,
+                    maxLength: 500,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (v) => details = v,
+                    style: GoogleFonts.dosis(
+                      color: const Color(0xFF6E4B3A),
+                      fontSize: 16, // <-- TYPED TEXT SIZE
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Additional details (optional)',
+                      counterText: '',
+                      hintStyle: GoogleFonts.dosis(
+                        color: const Color(0xFFBDBDBD),
+                        fontSize: 15,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderSide: const BorderSide(color: Color(0xFF6E4B3A)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderSide: const BorderSide(color: Color(0xFF6E4B3A)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+          actionsAlignment: MainAxisAlignment.center,
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(
-                'Cancel',
-                style: GoogleFonts.dosis(
-                  color: const Color(0xFF6E4B3A),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w400,
+            SizedBox(
+              width: 140,
+              height: 40,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6E4B3A),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(
+                  'Cancel',
+                  style: GoogleFonts.dosis(
+                    color: const Color(0xFFDDC7A9),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
-            TextButton(
-              onPressed: selectedReason == null
-                  ? null
-                  : () => Navigator.pop(dialogContext, true),
-              child: Text(
-                'Report',
-                style: GoogleFonts.dosis(
-                  color: selectedReason == null
-                      ? const Color(0xFFBDBDBD)
-                      : const Color(0xFF8B0000),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 140,
+              height: 40,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF8B0000),
+                  disabledBackgroundColor: const Color(0xFFD9D9D9),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: selectedReason == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, true),
+                child: Text(
+                  'Report',
+                  style: GoogleFonts.dosis(
+                    color: const Color(0xFFFFFFFF),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -559,42 +640,100 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFFF8F8F8),
-        title: Text(
-          'Block ${widget.otherUserName}?',
-          style: GoogleFonts.dosis(
-            color: const Color(0xFF6E4B3A),
-            fontSize: 24,
-            fontWeight: FontWeight.w600,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        actionsPadding: const EdgeInsets.only(bottom: 28),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.block, color: Color(0xFF8B0000), size: 48),
+              const SizedBox(height: 12),
+              Text(
+                'Block ${widget.otherUserName}?',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dosis(
+                  color: const Color(0xFF6E4B3A),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...[
+                'They won\'t be able to message you.',
+                'You won\'t be able to message them.',
+                'They won\'t be notified that you blocked them.',
+              ].map(
+                (line) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '•  ',
+                        style: GoogleFonts.dosis(
+                          color: const Color(0xFF6E4B3A),
+                          fontSize: 16,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          line,
+                          style: GoogleFonts.dosis(
+                            color: const Color(0xFF6E4B3A),
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        content: Text(
-          'You will no longer be able to message each other.',
-          style: GoogleFonts.dosis(
-            color: const Color(0xFF6E4B3A),
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
+        actionsAlignment: MainAxisAlignment.center,
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.dosis(
-                color: const Color(0xFF6E4B3A),
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
+          SizedBox(
+            width: 140,
+            height: 40,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF6E4B3A),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.dosis(
+                  color: const Color(0xFFDDC7A9),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Block',
-              style: GoogleFonts.dosis(
-                color: const Color(0xFF8B0000),
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 140,
+            height: 40,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF8B0000),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(
+                'Block',
+                style: GoogleFonts.dosis(
+                  color: const Color(0xFFF8F8F8),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -680,7 +819,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
                       fontWeight: FontWeight.w500,
-                      fontSize: 15,
+                      fontSize: 16,
                     ),
                   ),
                   onTap: () async {
@@ -702,7 +841,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     }
                   },
                 ),
-                const Divider(height: 1),
+                const Divider(height: 2),
                 ListTile(
                   dense: true,
                   visualDensity:
@@ -717,7 +856,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
                       fontWeight: FontWeight.w500,
-                      fontSize: 15,
+                      fontSize: 16,
                     ),
                   ),
                   onTap: () async {
@@ -727,7 +866,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     if (image != null) _uploadFile(File(image.path));
                   },
                 ),
-                const Divider(height: 1),
+                const Divider(height: 2),
                 ListTile(
                   dense: true,
                   visualDensity:
@@ -742,7 +881,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
                       fontWeight: FontWeight.w500,
-                      fontSize: 15,
+                      fontSize: 16,
                     ),
                   ),
                   onTap: () async {
@@ -835,11 +974,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             PopupMenuButton<String>(
               position: PopupMenuPosition.under,
               offset: const Offset(0, 16),
+              elevation: 8,
+              shadowColor: const Color(0x33000000),
               icon: const Icon(Icons.more_vert, color: Color(0xFF6E4B3A)),
               color: const Color(0xFFF8F8F8),
               constraints: const BoxConstraints(
-                minWidth: 140, // <-- BOX WIDTH
-                maxWidth: 140, // <-- BOX WIDTH (keep same as above)
+                minWidth: 160, // <-- BOX WIDTH
+                maxWidth: 160, // <-- BOX WIDTH (keep same as above)
               ),
               onSelected: (value) {
                 if (value == 'report') {
@@ -857,7 +998,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
                       fontSize: 16, // <-- FONT SIZE
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -869,7 +1010,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF8B0000),
                       fontSize: 16, // <-- FONT SIZE
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -916,7 +1057,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                             .toLocal()),
                                     style: GoogleFonts.dosis(
                                       color: const Color(0xFF6E4B3A),
-                                      fontSize: 12,
+                                      fontSize: 14,
                                     ),
                                   ),
                                 ),
@@ -1020,7 +1161,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         child: Text(
                                           time,
                                           style: GoogleFonts.dosis(
-                                              fontSize: 10,
+                                              fontSize: 12,
                                               color: isMe
                                                   ? const Color(0xFFF8F8F8)
                                                   : const Color(0xFFBDBDBD)),
@@ -1085,7 +1226,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                     : Icons.add,
                                 color: const Color(0xFF6E4B3A),
                               ),
-                              onPressed: (widget.isDeletedAccount || _isBlocked)
+                              onPressed: (widget.isDeletedAccount ||
+                                      _isBlocked ||
+                                      _otherUnverified)
                                   ? null
                                   : () {
                                       setState(() => _showAttachmentOptions =
@@ -1093,7 +1236,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                     },
                             ),
                             Expanded(
-                              child: (widget.isDeletedAccount || _isBlocked)
+                              child: (widget.isDeletedAccount ||
+                                      _isBlocked ||
+                                      _otherUnverified)
                                   ? Container(
                                       height: 50,
                                       alignment: Alignment.centerLeft,
@@ -1107,7 +1252,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                       child: Text(
                                         widget.isDeletedAccount
                                             ? 'This account has been deleted.'
-                                            : 'You can no longer message this user.',
+                                            : _otherUnverified
+                                                ? 'This Pawtner is currently unavailable.'
+                                                : 'You can no longer message this user.',
                                         style: GoogleFonts.dosis(
                                           color: const Color(0xFFBDBDBD),
                                         ),
@@ -1164,12 +1311,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               child: IconButton(
                                 icon: const Icon(Icons.send,
                                     color: Color(0xFFDDC7A9)),
-                                onPressed:
-                                    (widget.isDeletedAccount || _isBlocked)
-                                        ? null
-                                        : () => _sendMessage(
-                                              text: _messageController.text,
-                                            ),
+                                onPressed: (widget.isDeletedAccount ||
+                                        _isBlocked ||
+                                        _otherUnverified)
+                                    ? null
+                                    : () => _sendMessage(
+                                          text: _messageController.text,
+                                        ),
                               ),
                             ),
                           ],

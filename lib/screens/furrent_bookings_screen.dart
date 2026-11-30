@@ -5,8 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'furrent_reschedule_screen.dart';
 import 'furrent_booking_detail_screen.dart';
+import '../ph_time.dart';
 
 class FurrentBookingsScreen extends StatefulWidget {
   const FurrentBookingsScreen({super.key});
@@ -174,14 +174,14 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                   child: CompositedTransformFollower(
                     link: _layerLink,
                     showWhenUnlinked: false,
-                    offset: const Offset(0, 48),
+                    offset: const Offset(0, 52),
                     child: Material(
                       elevation: 8,
                       borderRadius: BorderRadius.circular(12),
-                      color: Colors.white,
+                      color: const Color(0xFFFFFFFF),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: const Color(0xFFFFFFFF),
                           border: Border.all(color: const Color(0xFF6E4B3A)),
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -201,7 +201,7 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                 child: Text(
                                   'All Pets',
                                   style: GoogleFonts.dosis(
-                                    fontSize: 14,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                     color: const Color(0xFF6E4B3A),
                                   ),
@@ -229,7 +229,7 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                   child: Text(
                                     pet['name'],
                                     style: GoogleFonts.dosis(
-                                      fontSize: 14,
+                                      fontSize: 16,
                                       fontWeight: FontWeight.w600,
                                       color: const Color(0xFF6E4B3A),
                                     ),
@@ -251,10 +251,10 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
               _petDropdownController.toggle();
             },
             child: Container(
-              height: 44,
+              height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: const Color(0xFFFFFFFF),
                 border: Border.all(color: const Color(0xFF6E4B3A)),
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -266,7 +266,7 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                           ? 'All Pets'
                           : selectedPet?['name'] ?? 'All Pets',
                       style: GoogleFonts.dosis(
-                        fontSize: 14,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -325,41 +325,44 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
             : Column(
                 children: [
                   const SizedBox(height: 16),
-                  Row(
-                    children: List.generate(tabs.length, (index) {
-                      final isSelected = selectedTabIndex == index;
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() => selectedTabIndex = index);
-                          },
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 8),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? const Color(0xFF6E4B3A)
-                                  : const Color(0xFFF2F2F2),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Center(
-                              child: Text(
-                                tabs[index],
-                                style: GoogleFonts.dosis(
-                                  fontSize: 18,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: isSelected
-                                      ? const Color(0xFFDDC7A9)
-                                      : const Color(0xFF6E4B3A),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      children: List.generate(tabs.length, (index) {
+                        final isSelected = selectedTabIndex == index;
+                        return Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() => selectedTabIndex = index);
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 8),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0xFF6E4B3A)
+                                    : const Color(0xFFF2F2F2),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  tabs[index],
+                                  style: GoogleFonts.dosis(
+                                    fontSize: 18,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: isSelected
+                                        ? const Color(0xFFDDC7A9)
+                                        : const Color(0xFF6E4B3A),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    }),
+                        );
+                      }),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   _buildPetFilterDropdown(),
@@ -387,23 +390,29 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                               final pawtner =
                                   booking['pawtners'] as Map<String, dynamic>?;
 
-                              final scheduledStart = DateTime.tryParse(
-                                      booking['scheduled_start'] ?? '')
-                                  ?.toLocal();
+                              final parsedStart = DateTime.tryParse(
+                                  booking['scheduled_start'] ?? '');
+                              final scheduledStart = parsedStart == null
+                                  ? null
+                                  : PhTime.fromUtc(parsedStart);
 
                               final formattedDate = scheduledStart != null
-                                  ? DateFormat('MMM d, h:mm a')
+                                  ? DateFormat('d MMM yy, h:mm a')
                                       .format(scheduledStart)
                                   : '';
 
-                              final serviceType =
-                                  service?['service_type'] ?? '';
+                              final serviceName = booking['service_name'] ??
+                                  service?['service_name'] ??
+                                  '';
                               final businessName =
                                   pawtner?['business_name'] ?? '';
                               final profileUrl =
                                   pawtner?['profile_picture_url'];
 
                               final status = booking['status'];
+                              final isOngoing = status == 'Upcoming' &&
+                                  scheduledStart != null &&
+                                  !PhTime.now().isBefore(scheduledStart);
 
                               return GestureDetector(
                                 onTap: () async {
@@ -426,7 +435,7 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                     boxShadow: const [
                                       BoxShadow(
-                                        color: Color(0x33000000),
+                                        color: Color(0x1F000000),
                                         blurRadius: 4,
                                         offset: Offset(0, 2),
                                       ),
@@ -437,8 +446,8 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                         CrossAxisAlignment.center,
                                     children: [
                                       Container(
-                                        width: 90,
-                                        height: 90,
+                                        width: 100,
+                                        height: 100,
                                         decoration: BoxDecoration(
                                           borderRadius:
                                               BorderRadius.circular(12),
@@ -457,7 +466,7 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                                 size: 40)
                                             : null,
                                       ),
-                                      const SizedBox(width: 12),
+                                      const SizedBox(width: 16),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
@@ -470,17 +479,28 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                Text(
-                                                  serviceType,
-                                                  style: GoogleFonts.dosis(
-                                                      fontSize: 18,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: const Color(
-                                                          0xFF6E4B3A)),
+                                                Expanded(
+                                                  child: Text(
+                                                    serviceName,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.dosis(
+                                                        fontSize: 18,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: const Color(
+                                                            0xFF6E4B3A)),
+                                                  ),
                                                 ),
-                                                if (selectedTabIndex == 1)
+                                                const SizedBox(width: 8),
+                                                if (selectedTabIndex == 1 ||
+                                                    isOngoing)
                                                   Container(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                            minWidth: 80),
+                                                    alignment: Alignment.center,
                                                     padding: const EdgeInsets
                                                         .symmetric(
                                                         horizontal: 8,
@@ -507,21 +527,24 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                                       })(),
                                                       borderRadius:
                                                           BorderRadius.circular(
-                                                              4),
+                                                              8),
                                                     ),
                                                     child: Text(
-                                                      status,
+                                                      isOngoing
+                                                          ? 'Ongoing'
+                                                          : status,
                                                       style: GoogleFonts.dosis(
-                                                        fontSize: 12,
+                                                        fontSize: 14,
                                                         fontWeight:
                                                             FontWeight.w500,
-                                                        color: Colors.white,
+                                                        color: const Color(
+                                                            0xFFFFFFFF),
                                                       ),
                                                     ),
                                                   ),
                                               ],
                                             ),
-                                            const SizedBox(height: 5),
+                                            const SizedBox(height: 4),
                                             Text(
                                               businessName,
                                               style: GoogleFonts.dosis(
@@ -530,7 +553,7 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                                   color:
                                                       const Color(0xFF6E4B3A)),
                                             ),
-                                            const SizedBox(height: 5),
+                                            const SizedBox(height: 4),
                                             Text(
                                               'Pet: ${pet?['name'] ?? ''}',
                                               style: GoogleFonts.dosis(
@@ -539,546 +562,17 @@ class _FurrentBookingsScreenState extends State<FurrentBookingsScreen> {
                                                   color:
                                                       const Color(0xFF6E4B3A)),
                                             ),
-                                            const SizedBox(height: 5),
+                                            const SizedBox(height: 4),
                                             Text(
                                               formattedDate,
                                               style: GoogleFonts.dosis(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w400,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w500,
                                                   color:
                                                       const Color(0xFF6E4B3A)),
                                             ),
                                           ],
                                         ),
-                                      ),
-                                      Column(
-                                        children: [
-                                          if (selectedTabIndex == 0)
-                                            Column(
-                                              children: [
-                                                ElevatedButton(
-                                                  onPressed: () async {
-                                                    final confirmed =
-                                                        await showDialog<bool>(
-                                                      context: context,
-                                                      builder: (context) =>
-                                                          AlertDialog(
-                                                        backgroundColor:
-                                                            const Color(
-                                                                0xFFF8F8F8),
-                                                        insetPadding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                                horizontal: 20),
-                                                        contentPadding:
-                                                            const EdgeInsets
-                                                                .fromLTRB(
-                                                                24, 20, 24, 0),
-                                                        content: SizedBox(
-                                                          height: 130,
-                                                          child: Column(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            children: [
-                                                              Text(
-                                                                'Are you sure you want to cancel this booking?',
-                                                                textAlign:
-                                                                    TextAlign
-                                                                        .center,
-                                                                style: GoogleFonts.dosis(
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w600,
-                                                                    fontSize:
-                                                                        16,
-                                                                    color: const Color(
-                                                                        0xFF6E4B3A)),
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: 8),
-                                                              Text(
-                                                                'This action cannot be undone.',
-                                                                textAlign:
-                                                                    TextAlign
-                                                                        .center,
-                                                                style: GoogleFonts.dosis(
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w500,
-                                                                    fontSize:
-                                                                        16,
-                                                                    color: const Color(
-                                                                        0xFF6E4B3A)),
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: 20),
-                                                              Row(
-                                                                mainAxisAlignment:
-                                                                    MainAxisAlignment
-                                                                        .center,
-                                                                children: [
-                                                                  SizedBox(
-                                                                    width: 140,
-                                                                    height: 40,
-                                                                    child:
-                                                                        ElevatedButton(
-                                                                      style: ElevatedButton
-                                                                          .styleFrom(
-                                                                        backgroundColor:
-                                                                            const Color(0xFF6E4B3A),
-                                                                        shape:
-                                                                            RoundedRectangleBorder(
-                                                                          borderRadius:
-                                                                              BorderRadius.circular(8),
-                                                                        ),
-                                                                      ),
-                                                                      onPressed: () => Navigator.pop(
-                                                                          context,
-                                                                          false),
-                                                                      child:
-                                                                          Text(
-                                                                        'Keep Booking',
-                                                                        style: GoogleFonts
-                                                                            .dosis(
-                                                                          fontWeight:
-                                                                              FontWeight.w600,
-                                                                          fontSize:
-                                                                              16,
-                                                                          color:
-                                                                              const Color(0xFFDDC7A9),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                  const SizedBox(
-                                                                      width:
-                                                                          12),
-                                                                  SizedBox(
-                                                                    width: 140,
-                                                                    height: 40,
-                                                                    child:
-                                                                        ElevatedButton(
-                                                                      style: ElevatedButton
-                                                                          .styleFrom(
-                                                                        backgroundColor:
-                                                                            const Color(0xFF8B0000),
-                                                                        shape:
-                                                                            RoundedRectangleBorder(
-                                                                          borderRadius:
-                                                                              BorderRadius.circular(8),
-                                                                        ),
-                                                                      ),
-                                                                      onPressed: () => Navigator.pop(
-                                                                          context,
-                                                                          true),
-                                                                      child:
-                                                                          Text(
-                                                                        'Confirm',
-                                                                        style: GoogleFonts
-                                                                            .dosis(
-                                                                          fontWeight:
-                                                                              FontWeight.w600,
-                                                                          fontSize:
-                                                                              16,
-                                                                          color:
-                                                                              Colors.white,
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                ],
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    );
-
-                                                    if (confirmed != true) {
-                                                      return;
-                                                    }
-                                                    if (!context.mounted) {
-                                                      return;
-                                                    }
-
-                                                    String reasonText = '';
-                                                    final reasonSubmitted =
-                                                        await showDialog<bool>(
-                                                      context: context,
-                                                      builder: (context) =>
-                                                          StatefulBuilder(
-                                                        builder: (context,
-                                                                setDialogState) =>
-                                                            Dialog(
-                                                          backgroundColor:
-                                                              Colors
-                                                                  .transparent,
-                                                          insetPadding:
-                                                              EdgeInsets.zero,
-                                                          child: Padding(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .symmetric(
-                                                                    horizontal:
-                                                                        16),
-                                                            child: Container(
-                                                              padding:
-                                                                  const EdgeInsets
-                                                                      .fromLTRB(
-                                                                      24,
-                                                                      20,
-                                                                      24,
-                                                                      24),
-                                                              decoration:
-                                                                  BoxDecoration(
-                                                                color: const Color(
-                                                                    0xFFF8F8F8),
-                                                                borderRadius:
-                                                                    BorderRadius
-                                                                        .circular(
-                                                                            12),
-                                                                boxShadow: const [
-                                                                  BoxShadow(
-                                                                    color: Color(
-                                                                        0x33000000),
-                                                                    blurRadius:
-                                                                        4,
-                                                                    offset:
-                                                                        Offset(
-                                                                            0,
-                                                                            2),
-                                                                  ),
-                                                                ],
-                                                              ),
-                                                              child: Column(
-                                                                mainAxisSize:
-                                                                    MainAxisSize
-                                                                        .min,
-                                                                children: [
-                                                                  Text(
-                                                                    'Why are you cancelling this booking?',
-                                                                    textAlign:
-                                                                        TextAlign
-                                                                            .center,
-                                                                    style: GoogleFonts
-                                                                        .dosis(
-                                                                      fontWeight:
-                                                                          FontWeight
-                                                                              .w500,
-                                                                      fontSize:
-                                                                          16,
-                                                                      color: const Color(
-                                                                          0xFF6E4B3A),
-                                                                    ),
-                                                                  ),
-                                                                  const SizedBox(
-                                                                      height:
-                                                                          12),
-                                                                  TextField(
-                                                                    textCapitalization:
-                                                                        TextCapitalization
-                                                                            .sentences,
-                                                                    onChanged:
-                                                                        (value) {
-                                                                      setDialogState(
-                                                                          () {
-                                                                        reasonText =
-                                                                            value;
-                                                                      });
-                                                                    },
-                                                                    maxLines: 3,
-                                                                    decoration:
-                                                                        InputDecoration(
-                                                                      hintText:
-                                                                          'Enter your reason for cancellation',
-                                                                      hintStyle:
-                                                                          GoogleFonts
-                                                                              .dosis(
-                                                                        fontSize:
-                                                                            14,
-                                                                        color: const Color(
-                                                                            0xFFAAAAAA),
-                                                                      ),
-                                                                      border:
-                                                                          OutlineInputBorder(
-                                                                        borderRadius:
-                                                                            BorderRadius.circular(8),
-                                                                        borderSide: const BorderSide(
-                                                                            color:
-                                                                                Color(0xFF6E4B3A),
-                                                                            width: 1.5),
-                                                                      ),
-                                                                      enabledBorder:
-                                                                          OutlineInputBorder(
-                                                                        borderRadius:
-                                                                            BorderRadius.circular(8),
-                                                                        borderSide: const BorderSide(
-                                                                            color:
-                                                                                Color(0xFF6E4B3A),
-                                                                            width: 1.5),
-                                                                      ),
-                                                                      focusedBorder:
-                                                                          OutlineInputBorder(
-                                                                        borderRadius:
-                                                                            BorderRadius.circular(8),
-                                                                        borderSide: const BorderSide(
-                                                                            color:
-                                                                                Color(0xFF6E4B3A),
-                                                                            width: 2),
-                                                                      ),
-                                                                      contentPadding: const EdgeInsets
-                                                                          .symmetric(
-                                                                          horizontal:
-                                                                              12,
-                                                                          vertical:
-                                                                              8),
-                                                                    ),
-                                                                    style: GoogleFonts
-                                                                        .dosis(
-                                                                      fontSize:
-                                                                          14,
-                                                                      color: const Color(
-                                                                          0xFF6E4B3A),
-                                                                    ),
-                                                                  ),
-                                                                  const SizedBox(
-                                                                      height:
-                                                                          16),
-                                                                  SizedBox(
-                                                                    width: 140,
-                                                                    height: 40,
-                                                                    child:
-                                                                        ElevatedButton(
-                                                                      style: ElevatedButton
-                                                                          .styleFrom(
-                                                                        backgroundColor: reasonText.trim().isEmpty
-                                                                            ? const Color(0xFFD9D9D9)
-                                                                            : const Color(0xFF8B0000),
-                                                                        shape:
-                                                                            RoundedRectangleBorder(
-                                                                          borderRadius:
-                                                                              BorderRadius.circular(8),
-                                                                        ),
-                                                                      ),
-                                                                      onPressed: reasonText
-                                                                              .trim()
-                                                                              .isEmpty
-                                                                          ? null
-                                                                          : () {
-                                                                              Navigator.pop(context, true);
-                                                                            },
-                                                                      child:
-                                                                          Text(
-                                                                        'Submit',
-                                                                        style: GoogleFonts
-                                                                            .dosis(
-                                                                          fontWeight:
-                                                                              FontWeight.w600,
-                                                                          fontSize:
-                                                                              16,
-                                                                          color:
-                                                                              Colors.white,
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                ],
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    );
-
-                                                    if (reasonSubmitted !=
-                                                        true) {
-                                                      return;
-                                                    }
-
-                                                    final bookingId =
-                                                        booking['id'];
-                                                    reasonText =
-                                                        reasonText.trim();
-                                                    try {
-                                                      final cancelledAtUtc =
-                                                          DateTime.now()
-                                                              .toUtc()
-                                                              .toIso8601String();
-
-                                                      await supabase
-                                                          .from('bookings')
-                                                          .update({
-                                                        'status': 'Cancelled',
-                                                        'cancelled_reason':
-                                                            reasonText,
-                                                        'cancelled_at':
-                                                            cancelledAtUtc,
-                                                        'cancelled_by':
-                                                            'Furrent',
-                                                      }).eq('id', bookingId);
-
-                                                      if (!mounted) return;
-                                                      setState(() {
-                                                        upcomingBookings
-                                                            .removeWhere((b) =>
-                                                                b['id'] ==
-                                                                bookingId);
-                                                        booking['status'] =
-                                                            'Cancelled';
-                                                        booking['cancelled_reason'] =
-                                                            reasonText;
-                                                        booking['cancelled_at'] =
-                                                            cancelledAtUtc;
-                                                        pastBookings.insert(
-                                                            0, booking);
-                                                        pastBookings
-                                                            .sort((a, b) {
-                                                          final aTime = DateTime
-                                                                  .tryParse(
-                                                                      a['scheduled_start'] ??
-                                                                          '') ??
-                                                              DateTime.now();
-                                                          final bTime = DateTime
-                                                                  .tryParse(
-                                                                      b['scheduled_start'] ??
-                                                                          '') ??
-                                                              DateTime.now();
-                                                          return bTime
-                                                              .compareTo(aTime);
-                                                        });
-                                                      });
-
-                                                      if (!context.mounted) {
-                                                        return;
-                                                      }
-                                                      ScaffoldMessenger.of(
-                                                              context)
-                                                          .showSnackBar(
-                                                              SnackBar(
-                                                        content: Text(
-                                                          'Booking cancelled.',
-                                                          style:
-                                                              GoogleFonts.dosis(
-                                                            color: const Color(
-                                                                0xFFDDC7A9),
-                                                          ),
-                                                        ),
-                                                        backgroundColor:
-                                                            const Color(
-                                                                0xFF6E4B3A),
-                                                      ));
-                                                    } catch (e) {
-                                                      if (!context.mounted) {
-                                                        return;
-                                                      }
-                                                      ScaffoldMessenger.of(
-                                                              context)
-                                                          .showSnackBar(
-                                                              SnackBar(
-                                                        content: Text(
-                                                          'Failed to cancel booking.',
-                                                          style:
-                                                              GoogleFonts.dosis(
-                                                            color: const Color(
-                                                                0xFFDDC7A9),
-                                                          ),
-                                                        ),
-                                                        backgroundColor:
-                                                            const Color(
-                                                                0xFF6E4B3A),
-                                                      ));
-                                                    }
-                                                  },
-                                                  style:
-                                                      ElevatedButton.styleFrom(
-                                                    backgroundColor:
-                                                        const Color(0xFF8B0000),
-                                                    minimumSize:
-                                                        const Size(100, 32),
-                                                    shape:
-                                                        RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              8),
-                                                    ),
-                                                    padding: EdgeInsets.zero,
-                                                  ),
-                                                  child: Center(
-                                                    child: Text(
-                                                      'Cancel',
-                                                      style: GoogleFonts.dosis(
-                                                        color: const Color(
-                                                            0xFFF8F8F8),
-                                                        fontSize: 15,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                      ),
-                                                      softWrap: false,
-                                                      overflow:
-                                                          TextOverflow.visible,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 4),
-                                                ElevatedButton(
-                                                  onPressed: () async {
-                                                    await Navigator.push(
-                                                      context,
-                                                      MaterialPageRoute(
-                                                        builder: (context) =>
-                                                            FurrentRescheduleScreen(
-                                                          bookingId:
-                                                              booking['id'],
-                                                          pawtnerId: booking[
-                                                              'pawtner_id'],
-                                                          serviceId: booking[
-                                                              'service_id'],
-                                                          petId:
-                                                              booking['pet_id'],
-                                                        ),
-                                                      ),
-                                                    );
-                                                    if (mounted) {
-                                                      _loadBookings();
-                                                    }
-                                                  },
-                                                  style:
-                                                      ElevatedButton.styleFrom(
-                                                    backgroundColor:
-                                                        const Color(0xFF6E4B3A),
-                                                    minimumSize:
-                                                        const Size(100, 32),
-                                                    shape:
-                                                        RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              8),
-                                                    ),
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 4),
-                                                  ),
-                                                  child: Align(
-                                                    alignment: Alignment.center,
-                                                    child: Text(
-                                                      'Reschedule',
-                                                      style: GoogleFonts.dosis(
-                                                        color: const Color(
-                                                            0xFFDDC7A9),
-                                                        fontSize: 15,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                      ),
-                                                      softWrap: false,
-                                                      overflow:
-                                                          TextOverflow.visible,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                        ],
                                       ),
                                     ],
                                   ),

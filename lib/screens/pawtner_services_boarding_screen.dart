@@ -76,59 +76,69 @@ class _PawtnerServicesBoardingScreenState
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFFF8F8F8),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Are you sure you want to delete this service?',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.dosis(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                  color: const Color(0xFF6E4B3A)),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'This action cannot be undone.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.dosis(
-                  fontWeight: FontWeight.w500,
-                  fontSize: 15,
-                  color: const Color(0xFF6E4B3A)),
-            ),
-          ],
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        actionsPadding: const EdgeInsets.only(bottom: 28),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Are you sure you want to delete this service?',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dosis(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                    color: const Color(0xFF6E4B3A)),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'This action cannot be undone.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dosis(
+                    fontWeight: FontWeight.w500,
+                    fontSize: 16,
+                    color: const Color(0xFF6E4B3A)),
+              ),
+            ],
+          ),
         ),
         actionsAlignment: MainAxisAlignment.center,
         actions: [
           SizedBox(
-            width: 120,
+            width: 140,
             height: 40,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6E4B3A)),
+                  backgroundColor: const Color(0xFF6E4B3A),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8))),
               onPressed: () => Navigator.pop(context, false),
               child: Text(
                 'Cancel',
                 style: GoogleFonts.dosis(
                     fontWeight: FontWeight.w600,
-                    fontSize: 15,
+                    fontSize: 16,
                     color: const Color(0xFFDDC7A9)),
               ),
             ),
           ),
           const SizedBox(width: 12),
           SizedBox(
-            width: 120,
+            width: 140,
             height: 40,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF8B0000)),
+                  backgroundColor: const Color(0xFF8B0000),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8))),
               onPressed: () => Navigator.pop(context, true),
               child: Text(
                 'Delete',
                 style: GoogleFonts.dosis(
                     fontWeight: FontWeight.w600,
-                    fontSize: 15,
+                    fontSize: 16,
                     color: const Color(0xFFF8F8F8)),
               ),
             ),
@@ -165,6 +175,117 @@ class _PawtnerServicesBoardingScreenState
       } finally {
         if (mounted) setState(() => isActionInProgress = false);
       }
+    }
+  }
+
+  Future<void> toggleServiceVisibility(Map<String, dynamic> service) async {
+    final isVisible = service['is_public'] == true;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFFF8F8F8),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        actionsPadding: const EdgeInsets.only(bottom: 28),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                isVisible
+                    ? 'Are you sure you want to hide this service?'
+                    : 'Are you sure you want to show this service?',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dosis(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                    color: const Color(0xFF6E4B3A)),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isVisible
+                    ? 'Furrents will not be able to see or book it until you show it again.'
+                    : 'Furrents will be able to see and book it again.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.dosis(
+                    fontWeight: FontWeight.w500,
+                    fontSize: 16,
+                    color: const Color(0xFF6E4B3A)),
+              ),
+            ],
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          SizedBox(
+            width: 140,
+            height: 40,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6E4B3A),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8))),
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.dosis(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                    color: const Color(0xFFDDC7A9)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 140,
+            height: 40,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDDC7A9),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8))),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                isVisible ? 'Hide' : 'Show',
+                style: GoogleFonts.dosis(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                    color: const Color(0xFF6E4B3A)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => isActionInProgress = true);
+    try {
+      await supabase
+          .from('services')
+          .update({'is_public': !isVisible}).eq('id', service['id']);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            isVisible ? 'Service is now hidden' : 'Service is now visible',
+            style: GoogleFonts.dosis(color: const Color(0xFFDDC7A9))),
+        backgroundColor: const Color(0xFF6E4B3A),
+      ));
+
+      await fetchBoardingServices();
+    } catch (e) {
+      debugPrint('Error updating service visibility: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Failed to update service. Please try again.',
+            style: GoogleFonts.dosis(color: const Color(0xFFDDC7A9))),
+        backgroundColor: const Color(0xFF6E4B3A),
+      ));
+    } finally {
+      if (mounted) setState(() => isActionInProgress = false);
     }
   }
 
@@ -214,121 +335,173 @@ class _PawtnerServicesBoardingScreenState
                           itemCount: boardingServices.length,
                           itemBuilder: (context, index) {
                             final service = boardingServices[index];
-                            return Container(
-                              margin: const EdgeInsets.symmetric(vertical: 8),
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFFFFF),
-                                borderRadius: BorderRadius.circular(12),
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Color(0x1F000000),
-                                      blurRadius: 4,
-                                      offset: Offset(0, 2))
-                                ],
+                            return Dismissible(
+                              key: Key(service['id'].toString()),
+                              direction: DismissDirection.endToStart,
+                              confirmDismiss: (_) async {
+                                if (isActionInProgress) return false;
+                                await deleteService(service['id']);
+                                return false;
+                              },
+                              background: Container(
+                                margin: const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF8B0000),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                alignment: Alignment.centerRight,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 20),
+                                child: const Icon(
+                                  Icons.delete,
+                                  color: Color(0xFFFFFFFF),
+                                  size: 30,
+                                ),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          service['service_name'] ?? '',
-                                          style: GoogleFonts.dosis(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w600,
-                                              color: const Color(0xFF6E4B3A)),
-                                        ),
-                                      ),
-                                      Text(
-                                        formatPrice(service['price']),
-                                        style: GoogleFonts.dosis(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w500,
-                                                color: const Color(0xFF6E4B3A))
-                                            .copyWith(
-                                                fontFamilyFallback: const [
-                                              'Roboto',
-                                              'Arial'
-                                            ]),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    service['description'] ?? '',
-                                    style: GoogleFonts.dosis(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w400,
-                                        color: const Color(0xFF6E4B3A)),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
-                                              backgroundColor:
-                                                  const Color(0xFF8B0000)),
-                                          onPressed: isActionInProgress
-                                              ? null
-                                              : () async {
-                                                  await deleteService(
-                                                      service['id']);
-                                                },
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(vertical: 8),
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: service['is_public'] == true
+                                      ? const Color(0xFFFFFFFF)
+                                      : const Color(0xFFE0E0E0),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Color(0x1F000000),
+                                        blurRadius: 4,
+                                        offset: Offset(0, 2))
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Expanded(
                                           child: Text(
-                                            'Delete Service',
+                                            service['service_name'] ?? '',
                                             style: GoogleFonts.dosis(
-                                                color: const Color(0xFFF8F8F8),
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w600),
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.w600,
+                                                color: const Color(0xFF6E4B3A)),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      Expanded(
-                                        child: ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
+                                        Text(
+                                          formatPrice(service['price']),
+                                          style: GoogleFonts.dosis(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w500,
+                                                  color:
+                                                      const Color(0xFF6E4B3A))
+                                              .copyWith(
+                                                  fontFamilyFallback: const [
+                                                'Roboto',
+                                                'Arial'
+                                              ]),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      service['description'] ?? '',
+                                      style: GoogleFonts.dosis(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w400,
+                                          color: const Color(0xFF6E4B3A)),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
                                               backgroundColor:
-                                                  const Color(0xFF6E4B3A)),
-                                          onPressed: isActionInProgress
-                                              ? null
-                                              : () async {
-                                                  setState(() =>
-                                                      isActionInProgress =
-                                                          true);
-                                                  await Navigator.push(
-                                                    context,
-                                                    MaterialPageRoute(
-                                                      builder: (_) =>
-                                                          PawtnerEditServiceScreen(
-                                                              serviceId:
-                                                                  service[
-                                                                      'id']),
-                                                    ),
-                                                  );
-                                                  if (mounted) {
+                                                  service['is_public'] == true
+                                                      ? const Color(0xFFDDC7A9)
+                                                      : const Color(0xFFFFFFFF),
+                                              elevation:
+                                                  service['is_public'] == true
+                                                      ? null
+                                                      : 0,
+                                              side: service['is_public'] == true
+                                                  ? BorderSide.none
+                                                  : const BorderSide(
+                                                      color: Color(0xFF6E4B3A),
+                                                      width: 1.5),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          12)),
+                                            ),
+                                            onPressed: isActionInProgress
+                                                ? null
+                                                : () async {
+                                                    await toggleServiceVisibility(
+                                                        service);
+                                                  },
+                                            child: Text(
+                                              service['is_public'] == true
+                                                  ? 'Hide Service'
+                                                  : 'Show Service',
+                                              style: GoogleFonts.dosis(
+                                                  color:
+                                                      const Color(0xFF6E4B3A),
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 16),
+                                        Expanded(
+                                          child: ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF6E4B3A),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          12)),
+                                            ),
+                                            onPressed: isActionInProgress
+                                                ? null
+                                                : () async {
                                                     setState(() =>
                                                         isActionInProgress =
-                                                            false);
-                                                  }
-                                                  await fetchBoardingServices();
-                                                },
-                                          child: Text(
-                                            'Edit Service',
-                                            style: GoogleFonts.dosis(
-                                                color: const Color(0xFFDDC7A9),
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w600),
+                                                            true);
+                                                    await Navigator.push(
+                                                      context,
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            PawtnerEditServiceScreen(
+                                                                serviceId:
+                                                                    service[
+                                                                        'id']),
+                                                      ),
+                                                    );
+                                                    if (mounted) {
+                                                      setState(() =>
+                                                          isActionInProgress =
+                                                              false);
+                                                    }
+                                                    await fetchBoardingServices();
+                                                  },
+                                            child: Text(
+                                              'Edit Service',
+                                              style: GoogleFonts.dosis(
+                                                  color:
+                                                      const Color(0xFFDDC7A9),
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w600),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -345,6 +518,8 @@ class _PawtnerServicesBoardingScreenState
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF6E4B3A),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: isActionInProgress
                   ? null

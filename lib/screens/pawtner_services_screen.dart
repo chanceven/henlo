@@ -149,7 +149,7 @@ class _PawtnerServicesScreenState extends State<PawtnerServicesScreen> {
         const SizedBox(height: 8),
         customText(
           service,
-          fontSize: 16,
+          fontSize: 18,
           fontWeight: FontWeight.w600,
           color: const Color(0xFF6E4B3A),
         ),

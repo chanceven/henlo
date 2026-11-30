@@ -4,7 +4,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:app_badge_plus/app_badge_plus.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';
-import 'pawtner_booking_detail_screen.dart';
 
 class PawtnerMessagesScreen extends StatefulWidget {
   const PawtnerMessagesScreen({super.key});
@@ -16,11 +15,9 @@ class PawtnerMessagesScreen extends StatefulWidget {
 class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
   final supabase = Supabase.instance.client;
 
-  int selectedTabIndex = 0; // 0: Chats, 1: Notifications
   String searchQuery = '';
 
   List<Map<String, dynamic>> chats = [];
-  List<Map<String, dynamic>> notifications = [];
 
   bool isLoading = true;
 
@@ -55,7 +52,6 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
       if (!mounted) return;
       setState(() {
         chats = [];
-        notifications = [];
         isLoading = false;
       });
       return;
@@ -74,9 +70,9 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
 
       final notificationData = await supabase
           .from('notifications')
-          .select('*')
+          .select('id')
           .eq('user_id', currentUser.id)
-          .order('created_at', ascending: false);
+          .eq('is_read', false);
 
       int getCount(dynamic value) {
         if (value == null) return 0;
@@ -87,14 +83,11 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
         return sum + getCount(chat['unread_count_pawtner']);
       });
 
-      final unreadNotifications = notificationData.where((notif) {
-        return notif['is_read'] == false;
-      }).length;
+      final unreadNotifications = notificationData.length;
 
       if (!mounted) return;
       setState(() {
         chats = List<Map<String, dynamic>>.from(chatData);
-        notifications = List<Map<String, dynamic>>.from(notificationData);
         unreadChatsCount = unreadChats;
         unreadNotificationsCount = unreadNotifications;
         isLoading = false;
@@ -229,26 +222,14 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = ['Chats', 'Notifications'];
-
-    List<Map<String, dynamic>> itemsToShow =
-        selectedTabIndex == 0 ? chats : notifications;
+    List<Map<String, dynamic>> itemsToShow = chats;
 
     if (searchQuery.isNotEmpty) {
-      if (selectedTabIndex == 0) {
-        itemsToShow = itemsToShow
-            .where((chat) => ((chat['furrents'] ?? {})['full_name'] ?? '')
-                .toLowerCase()
-                .contains(searchQuery.toLowerCase()))
-            .toList();
-      } else {
-        itemsToShow = itemsToShow
-            .where((notif) => (notif['title'] ?? '')
-                .toString()
-                .toLowerCase()
-                .contains(searchQuery.toLowerCase()))
-            .toList();
-      }
+      itemsToShow = itemsToShow
+          .where((chat) => ((chat['furrents'] ?? {})['full_name'] ?? '')
+              .toLowerCase()
+              .contains(searchQuery.toLowerCase()))
+          .toList();
     }
 
     final currentUser = supabase.auth.currentUser;
@@ -282,70 +263,6 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                 child: Column(
                   children: [
                     const SizedBox(height: 16),
-                    Row(
-                      children: List.generate(tabs.length, (index) {
-                        final isSelected = selectedTabIndex == index;
-                        return Expanded(
-                          child: GestureDetector(
-                            onTap: () {
-                              setState(() => selectedTabIndex = index);
-                            },
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 8),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? const Color(0xFF6E4B3A)
-                                    : const Color(0xFFF2F2F2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Center(
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    customText(
-                                      tabs[index],
-                                      fontSize: 18,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: isSelected
-                                          ? const Color(0xFFDDC7A9)
-                                          : const Color(0xFF6E4B3A),
-                                    ),
-                                    if ((index == 0 && unreadChatsCount > 0) ||
-                                        (index == 1 &&
-                                            unreadNotificationsCount > 0))
-                                      Container(
-                                        margin: const EdgeInsets.only(left: 6),
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: Colors.red,
-                                          borderRadius:
-                                              BorderRadius.circular(20),
-                                        ),
-                                        child: Text(
-                                          index == 0
-                                              ? unreadChatsCount.toString()
-                                              : unreadNotificationsCount
-                                                  .toString(),
-                                          style: GoogleFonts.dosis(
-                                            color: const Color(0xFFFFFFFF),
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 16),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Container(
@@ -359,29 +276,32 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                             ),
                           ],
                         ),
-                        child: TextField(
-                          textCapitalization: TextCapitalization.sentences,
-                          style: GoogleFonts.dosis(
-                            color: const Color(0xFF6E4B3A),
-                          ),
-                          onChanged: (value) =>
-                              setState(() => searchQuery = value),
-                          decoration: InputDecoration(
-                            hintText: 'Search',
-                            hintStyle: GoogleFonts.dosis(
-                              color: const Color(0xFFBDBDBD),
-                              fontSize: 16,
-                              fontWeight: FontWeight.w400,
+                        child: SizedBox(
+                          height: 48,
+                          child: TextField(
+                            textCapitalization: TextCapitalization.sentences,
+                            style: GoogleFonts.dosis(
+                              color: const Color(0xFF6E4B3A),
                             ),
-                            fillColor: const Color(0xFFFFFFFF),
-                            filled: true,
-                            prefixIcon: const Icon(Icons.search,
-                                color: Color(0xFF6E4B3A)),
-                            contentPadding: const EdgeInsets.symmetric(
-                                vertical: 12, horizontal: 16),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
+                            onChanged: (value) =>
+                                setState(() => searchQuery = value),
+                            decoration: InputDecoration(
+                              hintText: 'Search',
+                              hintStyle: GoogleFonts.dosis(
+                                color: const Color(0xFFBDBDBD),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w400,
+                              ),
+                              fillColor: const Color(0xFFFFFFFF),
+                              filled: true,
+                              prefixIcon: const Icon(Icons.search,
+                                  color: Color(0xFF6E4B3A)),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 12, horizontal: 16),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
                             ),
                           ),
                         ),
@@ -392,9 +312,7 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                       child: itemsToShow.isEmpty
                           ? Center(
                               child: customText(
-                                selectedTabIndex == 0
-                                    ? 'No chats'
-                                    : 'No notifications',
+                                'No chats',
                                 fontSize: 16,
                                 color: const Color(0xFF6E4B3A),
                               ),
@@ -405,7 +323,7 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                               itemCount: itemsToShow.length,
                               itemBuilder: (context, index) {
                                 final item = itemsToShow[index];
-                                if (selectedTabIndex == 0) {
+                                {
                                   final furrent = item['furrents']
                                           as Map<String, dynamic>? ??
                                       {};
@@ -460,42 +378,57 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                                         builder: (ctx) => AlertDialog(
                                           backgroundColor:
                                               const Color(0xFFF8F8F8),
-                                          content: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                'Are you sure you want to delete this conversation?',
-                                                textAlign: TextAlign.center,
-                                                style: GoogleFonts.dosis(
-                                                  fontWeight: FontWeight.w600,
-                                                  fontSize: 16,
-                                                  color:
-                                                      const Color(0xFF6E4B3A),
+                                          insetPadding:
+                                              const EdgeInsets.symmetric(
+                                                  horizontal: 24),
+                                          contentPadding:
+                                              const EdgeInsets.fromLTRB(
+                                                  24, 24, 24, 24),
+                                          actionsPadding:
+                                              const EdgeInsets.only(bottom: 28),
+                                          content: SizedBox(
+                                            width: double.maxFinite,
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  'Are you sure you want to delete this conversation?',
+                                                  textAlign: TextAlign.center,
+                                                  style: GoogleFonts.dosis(
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 18,
+                                                    color:
+                                                        const Color(0xFF6E4B3A),
+                                                  ),
                                                 ),
-                                              ),
-                                              const SizedBox(height: 8),
-                                              Text(
-                                                'This action cannot be undone.',
-                                                textAlign: TextAlign.center,
-                                                style: GoogleFonts.dosis(
-                                                  fontWeight: FontWeight.w500,
-                                                  fontSize: 15,
-                                                  color:
-                                                      const Color(0xFF6E4B3A),
+                                                const SizedBox(height: 8),
+                                                Text(
+                                                  'This action cannot be undone.',
+                                                  textAlign: TextAlign.center,
+                                                  style: GoogleFonts.dosis(
+                                                    fontWeight: FontWeight.w500,
+                                                    fontSize: 16,
+                                                    color:
+                                                        const Color(0xFF6E4B3A),
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                           actionsAlignment:
                                               MainAxisAlignment.center,
                                           actions: [
                                             SizedBox(
-                                              width: 120,
+                                              width: 140,
                                               height: 40,
                                               child: ElevatedButton(
                                                 style: ElevatedButton.styleFrom(
                                                   backgroundColor:
                                                       const Color(0xFF6E4B3A),
+                                                  shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8)),
                                                 ),
                                                 onPressed: () =>
                                                     Navigator.pop(ctx, false),
@@ -512,12 +445,16 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                                             ),
                                             const SizedBox(width: 12),
                                             SizedBox(
-                                              width: 120,
+                                              width: 140,
                                               height: 40,
                                               child: ElevatedButton(
                                                 style: ElevatedButton.styleFrom(
                                                   backgroundColor:
                                                       const Color(0xFF8B0000),
+                                                  shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8)),
                                                 ),
                                                 onPressed: () =>
                                                     Navigator.pop(ctx, true),
@@ -680,7 +617,7 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                                                     )
                                                   : null,
                                             ),
-                                            const SizedBox(width: 12),
+                                            const SizedBox(width: 16),
                                             Expanded(
                                               child: Column(
                                                 crossAxisAlignment:
@@ -746,7 +683,8 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                                                       vertical: 2,
                                                     ),
                                                     decoration: BoxDecoration(
-                                                      color: Colors.red,
+                                                      color: const Color(
+                                                          0xFFF44336),
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               20),
@@ -773,188 +711,6 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                                       ),
                                     ),
                                   );
-                                } else {
-                                  final title = item['title'] ?? '';
-                                  final isReadNotif = item['is_read'] == true;
-
-                                  final createdAt = item['created_at'] != null
-                                      ? DateTime.parse(item['created_at'])
-                                          .toLocal()
-                                      : null;
-
-                                  String formattedDate = '';
-
-                                  if (createdAt != null) {
-                                    final now = DateTime.now();
-
-                                    if (createdAt.year == now.year &&
-                                        createdAt.month == now.month &&
-                                        createdAt.day == now.day) {
-                                      formattedDate =
-                                          formatTime12Hour(createdAt);
-                                    } else {
-                                      formattedDate =
-                                          "${createdAt.month}/${createdAt.day}/${createdAt.year.toString().substring(2)}";
-                                    }
-                                  }
-
-                                  IconData notifIcon;
-                                  Color notifColor;
-                                  if (title == 'New Booking Request') {
-                                    notifIcon = Icons.calendar_today;
-                                    notifColor = const Color(0xFF6E4B3A);
-                                  } else if (title == 'Booking Cancelled') {
-                                    notifIcon = Icons.cancel;
-                                    notifColor = const Color(0xFFFF3B30);
-                                  } else if (title == 'Booking Rescheduled') {
-                                    notifIcon = Icons.event_repeat;
-                                    notifColor = const Color(0xFFFF9500);
-                                  } else if (title == 'New Review') {
-                                    notifIcon = Icons.star;
-                                    notifColor = const Color(0xFFFFCC00);
-                                  } else {
-                                    notifIcon = Icons.campaign;
-                                    notifColor = const Color(0xFF007AFF);
-                                  }
-
-                                  return GestureDetector(
-                                    onTap: () async {
-                                      if (!isReadNotif) {
-                                        await supabase
-                                            .from('notifications')
-                                            .update({'is_read': true}).eq(
-                                                'id', item['id']);
-                                        if (!context.mounted) return;
-                                        setState(() {
-                                          item['is_read'] = true;
-                                          unreadNotificationsCount =
-                                              (unreadNotificationsCount - 1)
-                                                  .clamp(0, 999)
-                                                  .toInt();
-                                        });
-                                        _updateAppBadge();
-                                      }
-
-                                      final bookingId = item['booking_id'];
-                                      if (bookingId == null) return;
-
-                                      final booking = await supabase
-                                          .from('bookings')
-                                          .select(
-                                              '*, pets(*), furrents(*), services(*)')
-                                          .eq('id', bookingId)
-                                          .maybeSingle();
-
-                                      if (booking == null || !context.mounted) {
-                                        return;
-                                      }
-
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              PawtnerBookingDetailsScreen(
-                                            booking: Map<String, dynamic>.from(
-                                                booking),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    child: Container(
-                                      margin: const EdgeInsets.only(bottom: 12),
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: isReadNotif
-                                            ? const Color(0xFFFFFFFF)
-                                            : notifColor.withValues(
-                                                alpha: 0.07),
-                                        borderRadius: BorderRadius.circular(12),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                              color: Color(0x1F000000),
-                                              blurRadius: 4,
-                                              offset: Offset(0, 2))
-                                        ],
-                                      ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Container(
-                                            width: 40,
-                                            height: 40,
-                                            decoration: BoxDecoration(
-                                              color: notifColor.withValues(
-                                                  alpha: 0.15),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Icon(notifIcon,
-                                                color: notifColor, size: 20),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .spaceBetween,
-                                                    children: [
-                                                      Expanded(
-                                                        child: customText(
-                                                          item['title'] ?? '',
-                                                          fontSize: 15,
-                                                          fontWeight:
-                                                              isReadNotif
-                                                                  ? FontWeight
-                                                                      .w600
-                                                                  : FontWeight
-                                                                      .w800,
-                                                          color: const Color(
-                                                              0xFF6E4B3A),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      customText(
-                                                        formattedDate,
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color: const Color(
-                                                            0xFF6E4B3A),
-                                                      ),
-                                                      if (!isReadNotif) ...[
-                                                        const SizedBox(
-                                                            width: 6),
-                                                        Container(
-                                                          width: 8,
-                                                          height: 8,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: notifColor,
-                                                            shape:
-                                                                BoxShape.circle,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ]),
-                                                const SizedBox(height: 4),
-                                                customText(
-                                                  item['message'] ?? '',
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w400,
-                                                  color:
-                                                      const Color(0xFF6E4B3A),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
                                 }
                               },
                             ),
@@ -962,38 +718,36 @@ class _PawtnerMessagesScreenState extends State<PawtnerMessagesScreen> {
                   ],
                 ),
               ),
-        floatingActionButton: selectedTabIndex == 0
-            ? Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6E4B3A),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+        floatingActionButton: Container(
+          width: 56,
+          height: 56,
+          decoration: const BoxDecoration(
+            color: Color(0xFF6E4B3A),
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x33000000),
+                blurRadius: 4,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: IconButton(
+            icon: const Icon(
+              Icons.add,
+              color: Color(0xFFDDC7A9),
+            ),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      const NewChatScreen(currentUserType: "pawtner"),
                 ),
-                child: IconButton(
-                  icon: const Icon(
-                    Icons.add,
-                    color: Color(0xFFDDC7A9),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            const NewChatScreen(currentUserType: "pawtner"),
-                      ),
-                    ).then((_) => _loadData());
-                  },
-                ),
-              )
-            : null,
+              ).then((_) => _loadData());
+            },
+          ),
+        ),
       ),
     );
   }

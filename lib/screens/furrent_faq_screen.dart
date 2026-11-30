@@ -126,16 +126,16 @@ class _FurrentFAQScreenState extends State<FurrentFAQScreen> {
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
+                        boxShadow: const [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
+                            color: Color(0x14000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
                           ),
                         ],
                       ),
                       child: SizedBox(
-                        height: 40, // smaller height
+                        height: 48,
                         child: TextField(
                           textCapitalization: TextCapitalization.sentences,
                           onTapOutside: (_) {
@@ -159,7 +159,7 @@ class _FurrentFAQScreenState extends State<FurrentFAQScreen> {
                             prefixIcon: const Icon(Icons.search,
                                 color: Color(0xFF6E4B3A)),
                             contentPadding: const EdgeInsets.symmetric(
-                                vertical: 10, horizontal: 16),
+                                vertical: 12, horizontal: 16),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: BorderSide.none,

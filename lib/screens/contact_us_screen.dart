@@ -142,6 +142,7 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF6E4B3A),
+                disabledBackgroundColor: const Color(0xFFE0E0E0),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -149,14 +150,16 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
               onPressed: isFormValid && !isSubmitting ? _submitForm : null,
               child: isSubmitting
                   ? const CircularProgressIndicator(
-                      color: Color(0xFFDDC7A9),
+                      color: Color(0xFF6E4B3A),
                     )
                   : Text(
                       'Submit',
                       style: GoogleFonts.dosis(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFFDDC7A9),
+                        color: isFormValid
+                            ? const Color(0xFFDDC7A9)
+                            : const Color(0xFF9E9E9E),
                       ),
                     ),
             ),

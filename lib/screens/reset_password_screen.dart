@@ -21,6 +21,46 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     super.dispose();
   }
 
+  Widget _passwordRequirement(String label, bool met) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            met ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 18,
+            color: met ? const Color(0xFF2E7D32) : const Color(0xFFBDBDBD),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: GoogleFonts.dosis(
+              fontSize: 15,
+              color: met ? const Color(0xFF6E4B3A) : const Color(0xFF9E9E9E),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _passwordChecklist() {
+    final value = passwordController.text.trim();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _passwordRequirement('At least 10 characters', value.length >= 10),
+          _passwordRequirement(
+              'At least one letter', value.contains(RegExp(r'[a-zA-Z]'))),
+          _passwordRequirement(
+              'At least one number', value.contains(RegExp(r'[0-9]'))),
+        ],
+      ),
+    );
+  }
+
   void _showToast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -37,23 +77,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   Future<void> _updatePassword() async {
     final password = passwordController.text.trim();
-    if (password.isEmpty || password.length < 8) {
-      _showToast('Password must be at least 8 characters');
-      return;
-    }
-
-    if (password.length > 32) {
-      _showToast('Password must not exceed 32 characters');
-      return;
-    }
-
-    if (!password.contains(RegExp(r'[0-9]'))) {
-      _showToast('Password must contain at least one number');
-      return;
-    }
-
-    if (!password.contains(RegExp(r'[a-zA-Z]'))) {
-      _showToast('Password must contain at least one letter');
+    if (password.length < 10 ||
+        password.length > 32 ||
+        !password.contains(RegExp(r'[0-9]')) ||
+        !password.contains(RegExp(r'[a-zA-Z]'))) {
+      _showToast('Password does not meet the requirements.');
       return;
     }
 
@@ -101,7 +129,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
               )) {
         _showToast('New password should be different from the old password.');
       } else {
-        _showToast('Something went wrong: $e');
+        debugPrint('Error updating password: $e');
+        _showToast('Could not update your password. Please try again.');
       }
     } finally {
       if (mounted) setState(() => isLoading = false);
@@ -142,6 +171,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 TextField(
                   controller: passwordController,
                   obscureText: _obscurePassword,
+                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     prefixIcon:
                         const Icon(Icons.lock, color: Color(0xFF6E4B3A)),
@@ -191,6 +221,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     color: const Color(0xFF6E4B3A),
                   ),
                 ),
+                _passwordChecklist(),
               ],
             ),
           ),

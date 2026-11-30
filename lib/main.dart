@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -17,9 +18,104 @@ import 'screens/forgot_password_screen.dart';
 import 'screens/terms_and_conditions_screen.dart';
 import 'screens/furrent_search_screen.dart';
 import 'screens/reset_password_screen.dart';
+import 'screens/furrent_booking_detail_screen.dart';
+import 'screens/pawtner_booking_detail_screen.dart';
+import 'screens/chat_screen.dart';
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
     FlutterLocalNotificationsPlugin();
+
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+// Set when the app is opened from a notification while fully closed.
+// The dashboard opens it once it's on screen.
+Map<String, dynamic>? pendingNotificationData;
+
+void openPendingNotification() {
+  final data = pendingNotificationData;
+  if (data == null) return;
+  pendingNotificationData = null;
+  handleNotificationTap(data);
+}
+
+Future<void> _openChatFromNotification(Map<String, dynamic> data) async {
+  final conversationId = data['conversation_id']?.toString() ?? '';
+  final senderId = data['sender_id']?.toString() ?? '';
+  final senderType = data['sender_type']?.toString() ?? '';
+  if (conversationId.isEmpty || senderId.isEmpty) return;
+
+  final supabase = Supabase.instance.client;
+  if (supabase.auth.currentUser == null) return;
+
+  try {
+    final isSenderPawtner = senderType == 'pawtner';
+    final sender = await supabase
+        .from(isSenderPawtner ? 'pawtners' : 'furrents')
+        .select(isSenderPawtner
+            ? 'id, business_name, full_name, profile_picture_url'
+            : 'id, full_name, profile_picture_url')
+        .eq('id', senderId)
+        .maybeSingle();
+
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return;
+
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          conversationId: conversationId,
+          otherUserId: senderId,
+          otherUserName: sender?['business_name'] ?? sender?['full_name'] ?? '',
+          otherUserAvatar: sender?['profile_picture_url'] ?? '',
+          currentUserType: isSenderPawtner ? 'furrent' : 'pawtner',
+          isDeletedAccount: sender == null,
+        ),
+      ),
+    );
+  } catch (e) {
+    debugPrint('Error opening chat notification: $e');
+  }
+}
+
+Future<void> handleNotificationTap(Map<String, dynamic> data) async {
+  if (data['type'] == 'chat') {
+    await _openChatFromNotification(data);
+    return;
+  }
+
+  final bookingId = data['booking_id']?.toString() ?? '';
+  final userType = data['user_type']?.toString() ?? '';
+  if (bookingId.isEmpty) return;
+
+  final supabase = Supabase.instance.client;
+  if (supabase.auth.currentUser == null) return;
+
+  try {
+    final isPawtner = userType == 'pawtner';
+    final booking = await supabase
+        .from('bookings')
+        .select(isPawtner
+            ? '*, pets(*), furrents(*), services(*)'
+            : '*, pets(*), furrents(*), services(*), pawtners(*)')
+        .eq('id', bookingId)
+        .maybeSingle();
+
+    if (booking == null) return;
+
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return;
+
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => isPawtner
+            ? PawtnerBookingDetailsScreen(booking: booking)
+            : FurrentBookingDetailsScreen(booking: booking),
+      ),
+    );
+  } catch (e) {
+    debugPrint('Error opening notification: $e');
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -98,7 +194,38 @@ void main() async {
           requestSoundPermission: false,
         ),
       ),
+      onDidReceiveNotificationResponse: (response) {
+        final payload = response.payload;
+        if (payload == null || payload.isEmpty) return;
+        try {
+          final data = Map<String, dynamic>.from(jsonDecode(payload) as Map);
+          handleNotificationTap(data);
+        } catch (e) {
+          debugPrint('Error reading notification payload: $e');
+        }
+      },
     );
+
+    try {
+      final initialMessage =
+          await FirebaseMessaging.instance.getInitialMessage();
+      if (initialMessage != null && initialMessage.data.isNotEmpty) {
+        pendingNotificationData =
+            Map<String, dynamic>.from(initialMessage.data);
+      } else {
+        final launchDetails = await flutterLocalNotificationsPlugin
+            .getNotificationAppLaunchDetails();
+        final payload = launchDetails?.notificationResponse?.payload;
+        if ((launchDetails?.didNotificationLaunchApp ?? false) &&
+            payload != null &&
+            payload.isNotEmpty) {
+          pendingNotificationData =
+              Map<String, dynamic>.from(jsonDecode(payload) as Map);
+        }
+      }
+    } catch (e) {
+      debugPrint('Error reading launch notification: $e');
+    }
 
     runApp(const MyApp());
   }, (error, stack) {
@@ -138,7 +265,6 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   final FirebaseMessaging messaging = FirebaseMessaging.instance;
-  final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
@@ -189,6 +315,11 @@ class _MyAppState extends State<MyApp> {
       );
       log.add('Step 2: permission = ${settings.authorizationStatus}');
 
+      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+        if (message.data.isEmpty) return;
+        handleNotificationTap(Map<String, dynamic>.from(message.data));
+      });
+
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         final notification = message.notification;
 
@@ -206,6 +337,7 @@ class _MyAppState extends State<MyApp> {
                 playSound: true,
               ),
             ),
+            payload: jsonEncode(message.data),
           );
         }
       });

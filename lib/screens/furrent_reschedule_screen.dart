@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../places_service.dart';
+import '../ph_time.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
@@ -60,6 +61,17 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
   int _timesSeq = 0;
   bool isLoadingTimes = false;
 
+  DateTime? _closedFrom;
+  DateTime? _reopensOn;
+
+  bool _isClosedDay(DateTime d) {
+    final day = DateUtils.dateOnly(d);
+    return _closedFrom != null &&
+        _reopensOn != null &&
+        !day.isBefore(_closedFrom!) &&
+        day.isBefore(_reopensOn!);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -82,14 +94,15 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
 
     if (booking == null) return false;
 
-    final start = DateTime.parse(booking['scheduled_start']).toLocal();
+    final start = PhTime.fromUtc(DateTime.parse(booking['scheduled_start']));
     selectedDate = start;
     originalDate = start;
     viewedMonth = DateTime(start.year, start.month);
     originalTime = TimeOfDay(hour: start.hour, minute: start.minute);
     selectedTime = originalTime;
     if (booking['scheduled_end'] != null) {
-      selectedEndDate = DateTime.parse(booking['scheduled_end']).toLocal();
+      selectedEndDate =
+          PhTime.fromUtc(DateTime.parse(booking['scheduled_end']));
       originalEndDate = selectedEndDate;
     }
     notes = booking['notes'] as String? ?? '';
@@ -113,7 +126,18 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
         Navigator.pop(context);
         return;
       }
-      await _loadServiceSubtypes();
+      final serviceFound = await _loadServiceSubtypes();
+      if (!serviceFound) {
+        if (!mounted) return;
+        setState(() => isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Service is no longer available.',
+              style: GoogleFonts.dosis(color: const Color(0xFFDDC7A9))),
+          backgroundColor: const Color(0xFF6E4B3A),
+        ));
+        Navigator.pop(context);
+        return;
+      }
       await _loadPawtnerAddress();
       await _loadPawtnerName();
       await _loadPetName();
@@ -132,13 +156,14 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
             style: GoogleFonts.dosis(color: const Color(0xFFDDC7A9))),
         backgroundColor: const Color(0xFF6E4B3A),
       ));
+      Navigator.pop(context);
       return;
     }
     if (!mounted) return;
     setState(() => isLoading = false);
   }
 
-  Future<void> _loadServiceSubtypes() async {
+  Future<bool> _loadServiceSubtypes() async {
     try {
       final response = await supabase
           .from('services')
@@ -147,42 +172,43 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
           .eq('id', widget.serviceId)
           .maybeSingle();
 
-      if (response != null) {
-        final serviceType = response['service_type'] as String;
-        if (serviceType.toLowerCase() == 'boarding') {
-          isBoardingService = true;
-        }
-        final subtype = response['service_subtype'] as String;
-        servicePrice = (response['price'] ?? 0).toDouble();
-        serviceName = response['service_name'] ?? '';
-        serviceDurationMinutes = (response['duration_minutes'] ?? 60) as int;
-        maxBookingsPerSlot = (response['max_bookings_per_slot'] ?? 1) as int;
+      if (response == null) return false;
 
-        if (serviceType.toLowerCase() == 'grooming') {
-          subtypeTabs = ['Pet Shop', 'Home Service'];
-        } else if (serviceType.toLowerCase() == 'boarding') {
-          subtypeTabs = ['Pet Hotel', 'Home Boarding'];
-        } else if (serviceType.toLowerCase() == 'training') {
-          subtypeTabs = ['Training Center', 'Home Training'];
-        } else {
-          subtypeTabs = [subtype];
-        }
-
-        final subtypeList =
-            subtype.split(',').map((s) => s.trim().toLowerCase()).toList();
-        _cachedSubtypeList = subtypeList;
-
-        if (originalSubtype.isNotEmpty &&
-            subtypeTabs.contains(originalSubtype)) {
-          selectedSubtype = originalSubtype;
-        } else {
-          selectedSubtype = subtypeTabs.firstWhere(
-              (s) => subtypeList.contains(s.toLowerCase()),
-              orElse: () => subtypeTabs.first);
-        }
+      final serviceType = response['service_type'] as String;
+      if (serviceType.toLowerCase() == 'boarding') {
+        isBoardingService = true;
       }
+      final subtype = response['service_subtype'] as String;
+      servicePrice = (response['price'] ?? 0).toDouble();
+      serviceName = response['service_name'] ?? '';
+      serviceDurationMinutes = (response['duration_minutes'] ?? 60) as int;
+      maxBookingsPerSlot = (response['max_bookings_per_slot'] ?? 1) as int;
+
+      if (serviceType.toLowerCase() == 'grooming') {
+        subtypeTabs = ['Pet Shop', 'Home Service'];
+      } else if (serviceType.toLowerCase() == 'boarding') {
+        subtypeTabs = ['Pet Hotel', 'Home Boarding'];
+      } else if (serviceType.toLowerCase() == 'training') {
+        subtypeTabs = ['Training Center', 'Home Training'];
+      } else {
+        subtypeTabs = [subtype];
+      }
+
+      final subtypeList =
+          subtype.split(',').map((s) => s.trim().toLowerCase()).toList();
+      _cachedSubtypeList = subtypeList;
+
+      if (originalSubtype.isNotEmpty && subtypeTabs.contains(originalSubtype)) {
+        selectedSubtype = originalSubtype;
+      } else {
+        selectedSubtype = subtypeTabs.firstWhere(
+            (s) => subtypeList.contains(s.toLowerCase()),
+            orElse: () => subtypeTabs.first);
+      }
+      return true;
     } catch (e) {
       debugPrint('Error loading subtypes: $e');
+      rethrow;
     }
   }
 
@@ -190,11 +216,15 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
     try {
       final response = await supabase
           .from('pawtners')
-          .select('business_address, city')
+          .select('business_address, city, closed_from, reopens_on')
           .eq('id', widget.pawtnerId)
           .maybeSingle();
       if (response != null) {
         pawtnerAddress = response['business_address'] as String? ?? '';
+        _closedFrom =
+            DateTime.tryParse(response['closed_from']?.toString() ?? '');
+        _reopensOn =
+            DateTime.tryParse(response['reopens_on']?.toString() ?? '');
       }
     } catch (e) {
       debugPrint('Error loading pawtner address: $e');
@@ -238,20 +268,23 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
       const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       final dayOfWeek = dayNames[date.weekday % 7];
 
-      final response = await supabase
-          .from('service_availability')
-          .select('start_time, end_time')
-          .eq('service_id', widget.serviceId)
-          .eq('day_of_week', dayOfWeek);
+      final hours = await supabase
+          .from('pawtner_hours')
+          .select('is_open, open_time, close_time')
+          .eq('pawtner_id', widget.pawtnerId)
+          .eq('day_of_week', dayOfWeek)
+          .maybeSingle();
 
-      final availList =
-          (response as List).map((e) => e as Map<String, dynamic>).toList();
+      if (!mounted || seq != _timesSeq) return;
 
       List<TimeOfDay> slots = [];
 
-      for (var row in availList) {
-        final startParts = (row['start_time'] as String).split(':');
-        final endParts = (row['end_time'] as String).split(':');
+      if (hours != null &&
+          hours['is_open'] == true &&
+          hours['open_time'] != null &&
+          hours['close_time'] != null) {
+        final startParts = (hours['open_time'] as String).split(':');
+        final endParts = (hours['close_time'] as String).split(':');
 
         TimeOfDay current = TimeOfDay(
           hour: int.parse(startParts[0]),
@@ -274,7 +307,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
         }
       }
 
-      final now = DateTime.now();
+      final now = PhTime.now();
 
       if (date.year == now.year &&
           date.month == now.month &&
@@ -317,11 +350,11 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
             .neq('id', widget.bookingId)
             .lt(
               'scheduled_start',
-              slotEnd.toUtc().toIso8601String(),
+              PhTime.toUtc(slotEnd).toIso8601String(),
             )
             .gt(
               'scheduled_end',
-              slotStart.toUtc().toIso8601String(),
+              PhTime.toUtc(slotStart).toIso8601String(),
             );
 
         if (existing.length < maxBookingsPerSlot) {
@@ -330,6 +363,8 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
       }
 
       if (!mounted || seq != _timesSeq) return;
+
+      if (_isClosedDay(date)) availableSlots.clear();
 
       setState(() {
         availableTimes = availableSlots;
@@ -368,8 +403,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
   }
 
   void _onSelectDate(DateTime date) {
-    if (date.isBefore(DateTime(
-        DateTime.now().year, DateTime.now().month, DateTime.now().day))) {
+    if (date.isBefore(PhTime.today())) {
       return;
     }
 
@@ -405,9 +439,19 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
     if (isLoading) {
       return const Scaffold(
         backgroundColor: Color(0xFFF8F8F8),
-        body: Center(child: CircularProgressIndicator()),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF6E4B3A)),
+        ),
       );
     }
+
+    final canBook = selectedTime != null &&
+        !isLoadingTimes &&
+        (!isBoardingService || selectedEndDate != null) &&
+        (!(selectedSubtype == 'Home Service' ||
+                selectedSubtype == 'Home Training') ||
+            furrentAddress.isNotEmpty) &&
+        !isSaving;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F8F8),
@@ -433,14 +477,10 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF6E4B3A),
+                  disabledBackgroundColor: const Color(0xFFE0E0E0),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12))),
-              onPressed: selectedTime != null &&
-                      (!isBoardingService || selectedEndDate != null) &&
-                      (!(selectedSubtype == 'Home Service' ||
-                              selectedSubtype == 'Home Training') ||
-                          furrentAddress.isNotEmpty) &&
-                      !isSaving
+              onPressed: canBook
                   ? () async {
                       if (isSaving) return;
                       try {
@@ -485,10 +525,8 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                           pawtnerName: pawtnerName,
                           location: location,
                           schedule: isBoardingService && selectedEndDate != null
-                              ? (selectedDate.month == selectedEndDate!.month
-                                  ? "${DateFormat('MMM d').format(selectedDate)}–${selectedEndDate!.day}, $boardingDays Days"
-                                  : "${DateFormat('MMM d').format(selectedDate)}–${DateFormat('MMM d').format(selectedEndDate!)}, $boardingDays Days")
-                              : DateFormat('MMM d').format(selectedDate),
+                              ? "${DateFormat('d MMM yy').format(selectedDate)} – ${DateFormat('d MMM yy').format(selectedEndDate!)}, $boardingDays ${boardingDays == 1 ? 'Day' : 'Days'}"
+                              : DateFormat('d MMM yy').format(selectedDate),
                           time: selectedTime!.format(context),
                           petName: petName,
                           total: isBoardingService ? totalPrice : servicePrice,
@@ -498,7 +536,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                           return;
                         }
 
-                        if (!scheduledStart.isAfter(DateTime.now())) {
+                        if (!scheduledStart.isAfter(PhTime.now())) {
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                             content: Text(
                                 'Selected time has already passed. Please choose a later time.',
@@ -519,9 +557,9 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                             .neq('status', 'Cancelled')
                             .neq('id', widget.bookingId)
                             .lt('scheduled_start',
-                                scheduledEnd.toUtc().toIso8601String())
+                                PhTime.toUtc(scheduledEnd).toIso8601String())
                             .gt('scheduled_end',
-                                scheduledStart.toUtc().toIso8601String());
+                                PhTime.toUtc(scheduledStart).toIso8601String());
 
                         if (!mounted || !context.mounted) return;
                         if (conflictCheck.length >= maxBookingsPerSlot) {
@@ -539,9 +577,9 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
 
                         await supabase.from('bookings').update({
                           'scheduled_start':
-                              scheduledStart.toUtc().toIso8601String(),
+                              PhTime.toUtc(scheduledStart).toIso8601String(),
                           'scheduled_end':
-                              scheduledEnd.toUtc().toIso8601String(),
+                              PhTime.toUtc(scheduledEnd).toIso8601String(),
                           'furrent_address':
                               (selectedSubtype == 'Home Service' ||
                                       selectedSubtype == 'Home Training')
@@ -587,7 +625,9 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                     )
                   : Text('Reschedule',
                       style: GoogleFonts.dosis(
-                          color: const Color(0xFFDDC7A9),
+                          color: canBook
+                              ? const Color(0xFFDDC7A9)
+                              : const Color(0xFF9E9E9E),
                           fontWeight: FontWeight.w600,
                           fontSize: 18)),
             ),
@@ -611,7 +651,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                     'Select Date',
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
-                      fontSize: 17,
+                      fontSize: 18,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -625,7 +665,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                     'Select Time',
                     style: GoogleFonts.dosis(
                       color: const Color(0xFF6E4B3A),
-                      fontSize: 17,
+                      fontSize: 18,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -636,16 +676,17 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                 TextField(
                   controller: notesController,
                   textCapitalization: TextCapitalization.sentences,
-                  style: GoogleFonts.dosis(color: const Color(0xFF6E4B3A)),
+                  style: GoogleFonts.dosis(
+                      color: const Color(0xFF6E4B3A), fontSize: 17),
                   decoration: InputDecoration(
                     hintText: 'Notes to Pawtner',
                     hintStyle: GoogleFonts.dosis(
                       color: const Color(0xFFBDBDBD),
-                      fontSize: 16,
+                      fontSize: 17,
                       fontWeight: FontWeight.w400,
                     ),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: const Color(0xFFFFFFFF),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: const BorderSide(color: Color(0xFF6E4B3A)),
@@ -715,12 +756,12 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                 controller: searchController,
                 autofocus: true,
                 style: GoogleFonts.dosis(
-                    fontSize: 16, color: const Color(0xFF6E4B3A)),
+                    fontSize: 17, color: const Color(0xFF6E4B3A)),
                 decoration: InputDecoration(
                   hintText: 'e.g. 123 Rizal St, Makati',
                   hintStyle: GoogleFonts.dosis(
                     color: const Color(0xFFBDBDBD),
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: FontWeight.w400,
                   ),
                   suffixIcon: isSearching
@@ -780,7 +821,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                 Container(
                   constraints: const BoxConstraints(maxHeight: 220),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: const Color(0xFFFFFFFF),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFFE6E6E6)),
                   ),
@@ -804,12 +845,12 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                             color: Color(0xFF6E4B3A), size: 20),
                         title: Text(mainText,
                             style: GoogleFonts.dosis(
-                                fontSize: 14,
+                                fontSize: 17,
                                 fontWeight: FontWeight.w600,
                                 color: const Color(0xFF6E4B3A))),
                         subtitle: Text(secondaryText,
                             style: GoogleFonts.dosis(
-                                fontSize: 12, color: Colors.grey[500]),
+                                fontSize: 15, color: const Color(0xFF9E9E9E)),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                         onTap: () async {
@@ -846,7 +887,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                   child: Text(
                     addressError!,
                     style: GoogleFonts.dosis(
-                      fontSize: 14,
+                      fontSize: 15,
                       color: const Color(0xFF8B0000),
                     ),
                   ),
@@ -879,13 +920,15 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   decoration: BoxDecoration(
                     color: isDisabled
-                        ? Colors.grey[200]
+                        ? const Color(0xFFE0E0E0)
                         : isSelected
                             ? const Color(0xFF6E4B3A)
-                            : Colors.white,
+                            : const Color(0xFFFFFFFF),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: isDisabled ? Colors.grey : const Color(0xFF6E4B3A),
+                      color: isDisabled
+                          ? const Color(0xFF9E9E9E)
+                          : const Color(0xFF6E4B3A),
                     ),
                   ),
                   alignment: Alignment.center,
@@ -894,11 +937,11 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                     style: GoogleFonts.dosis(
                       fontWeight: FontWeight.w600,
                       color: isDisabled
-                          ? Colors.grey
+                          ? const Color(0xFF9E9E9E)
                           : isSelected
                               ? const Color(0xFFDDC7A9)
                               : const Color(0xFF6E4B3A),
-                      fontSize: 16,
+                      fontSize: 17,
                     ),
                   ),
                 ),
@@ -917,10 +960,10 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
             child: Text(
               pawtnerAddress.isNotEmpty
                   ? 'Location: $pawtnerAddress'
-                  : 'Loading address...',
+                  : 'Location not provided',
               style: GoogleFonts.dosis(
                   color: const Color(0xFF6E4B3A),
-                  fontSize: 16,
+                  fontSize: 17,
                   fontWeight: FontWeight.w500),
             ),
           ),
@@ -933,7 +976,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
               margin: const EdgeInsets.symmetric(horizontal: 4),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: const Color(0xFFFFFFFF),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFF6E4B3A)),
               ),
@@ -951,7 +994,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                         color: furrentAddress.isNotEmpty
                             ? const Color(0xFF6E4B3A)
                             : const Color(0xFFBDBDBD),
-                        fontSize: 14,
+                        fontSize: 17,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -982,8 +1025,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
     for (int day = 1; day <= daysInMonth; day++) {
       DateTime current = DateTime(viewedMonth.year, viewedMonth.month, day);
 
-      bool isPast = current.isBefore(DateTime(
-          DateTime.now().year, DateTime.now().month, DateTime.now().day));
+      bool isPast = current.isBefore(PhTime.today()) || _isClosedDay(current);
 
       bool isStart = selectedDate.day == day &&
           selectedDate.month == current.month &&
@@ -1063,9 +1105,9 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                 style: GoogleFonts.dosis(
                   fontSize: 17,
                   color: isPast
-                      ? Colors.grey
+                      ? const Color(0xFF9E9E9E)
                       : (isStart || isEnd
-                          ? Colors.white
+                          ? const Color(0xFFFFFFFF)
                           : const Color(0xFF6E4B3A)),
                   fontWeight: FontWeight.w600,
                 ),
@@ -1136,7 +1178,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
-                    final now = DateTime.now();
+                    final now = PhTime.now();
                     final currentMonth = DateTime(now.year, now.month, 1);
                     final prevMonth =
                         DateTime(viewedMonth.year, viewedMonth.month - 1, 1);
@@ -1212,7 +1254,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
             'No available slots',
             style: GoogleFonts.dosis(
               color: const Color(0xFF6E4B3A),
-              fontSize: 16,
+              fontSize: 17,
               fontWeight: FontWeight.w400,
             ),
             textAlign: TextAlign.center,
@@ -1262,10 +1304,10 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                     child: Text(time.format(context),
                         style: GoogleFonts.dosis(
                             color: isSelected
-                                ? Colors.white
+                                ? const Color(0xFFFFFFFF)
                                 : const Color(0xFF6E4B3A),
                             fontWeight: FontWeight.w600,
-                            fontSize: 16))),
+                            fontSize: 17))),
               );
             },
           ),
@@ -1283,6 +1325,40 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
     required String time,
     required double total,
   }) {
+    const brown = Color(0xFF6E4B3A);
+    const muted = Color(0xFF8C7A70);
+
+    TextStyle style(double size, FontWeight weight, {Color color = brown}) =>
+        GoogleFonts.dosis(fontSize: size, fontWeight: weight, color: color)
+            .copyWith(fontFamilyFallback: const ['Roboto', 'Arial']);
+
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: style(17, FontWeight.w500, color: muted)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.right,
+                  style: style(17, FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    Widget divider() => const Padding(
+          padding: EdgeInsets.only(top: 12, bottom: 4),
+          child: Divider(height: 1, color: Color(0xFFE0E0E0)),
+        );
+
+    final money = NumberFormat('#,##0.##');
+    final isHome =
+        selectedSubtype == 'Home Service' || selectedSubtype == 'Home Training';
+
     return showDialog<bool>(
       context: context,
       builder: (context) => Dialog(
@@ -1303,133 +1379,108 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                 ),
               ],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Text(
-                    'Review Booking',
-                    style: GoogleFonts.dosis(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 20,
-                      color: const Color(0xFF6E4B3A),
-                    ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Text('Review Booking',
+                        style: style(22, FontWeight.w600)),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  serviceName,
-                  style: GoogleFonts.dosis(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  pawtnerName,
-                  style: GoogleFonts.dosis(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  location,
-                  style: GoogleFonts.dosis(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  "Pet: $petName",
-                  style: GoogleFonts.dosis(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  "Schedule: $schedule",
-                  style: GoogleFonts.dosis(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  "Time: $time",
-                  style: GoogleFonts.dosis(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6E4B3A),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  "Total: ₱${total.toStringAsFixed(0)}",
-                  style: GoogleFonts.dosis(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF6E4B3A),
-                  ).copyWith(fontFamilyFallback: const ['Roboto', 'Arial']),
-                ),
-                const SizedBox(height: 30),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 140,
-                      height: 40,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF8B0000),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        onPressed: () => Navigator.pop(context, false),
-                        child: Text(
-                          "Cancel",
-                          style: GoogleFonts.dosis(
-                            color: const Color(0xFFF8F8F8),
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: 140,
-                      height: 40,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF6E4B3A),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        onPressed: () => Navigator.pop(context, true),
-                        child: Text(
-                          "Confirm",
-                          style: GoogleFonts.dosis(
-                            color: const Color(0xFFDDC7A9),
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ),
+                  const SizedBox(height: 20),
+                  Text(serviceName, style: style(20, FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text(pawtnerName, style: style(17, FontWeight.w500)),
+                  if (isHome) ...[
+                    const SizedBox(height: 2),
+                    Text(selectedSubtype,
+                        style: style(16, FontWeight.w500, color: muted)),
+                  ] else if (location.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(location,
+                        style: style(16, FontWeight.w500, color: muted)),
                   ],
-                ),
-              ],
+                  divider(),
+                  row('Pet', petName),
+                  row('Schedule', '$schedule, $time'),
+                  if (isHome) row('Address', location),
+                  divider(),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child:
+                              Text('Total', style: style(20, FontWeight.w700)),
+                        ),
+                        Text('₱${money.format(total)}',
+                            style: style(20, FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Payments are made directly to the Pawtner. Henlo does not handle payments and is not responsible for any payment issues or disputes between Furrents and Pawtners.',
+                    style: GoogleFonts.dosis(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
+                      color: const Color(0xFF9E9E9E),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 140,
+                        height: 40,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF8B0000),
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          onPressed: () => Navigator.pop(context, false),
+                          child: Text(
+                            'Cancel',
+                            style: GoogleFonts.dosis(
+                              color: const Color(0xFFF8F8F8),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        width: 140,
+                        height: 40,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: brown,
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          onPressed: () => Navigator.pop(context, true),
+                          child: Text(
+                            'Confirm',
+                            style: GoogleFonts.dosis(
+                              color: const Color(0xFFDDC7A9),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

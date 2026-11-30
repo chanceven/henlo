@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'pawtner_booking_detail_screen.dart';
 import 'pawtner_add_booking_screen.dart';
+import '../ph_time.dart';
 
 class PawtnerBookingsScreen extends StatefulWidget {
   const PawtnerBookingsScreen({super.key});
@@ -22,8 +23,15 @@ class _PawtnerBookingsScreenState extends State<PawtnerBookingsScreen> {
   List<Map<String, dynamic>> cancelledBookings = [];
   List<Map<String, dynamic>> missedBookings = [];
 
-  int selectedTabIndex = 0;
-  int selectedPastFilter = 0;
+  static const List<String> _filters = [
+    'All',
+    'Upcoming',
+    'Ongoing',
+    'Completed',
+    'Cancelled',
+    'Missed',
+  ];
+  String selectedFilter = 'All';
 
   final TextEditingController searchController = TextEditingController();
 
@@ -176,8 +184,10 @@ furrents(full_name)
         return const Color(0xFF8B0000);
       case 'Missed':
         return const Color(0xFFFFB300);
+      case 'Ongoing':
+        return const Color(0xFF6E4B3A);
       default:
-        return const Color(0xFF5C5C5C);
+        return const Color(0xFFDDC7A9);
     }
   }
 
@@ -198,7 +208,7 @@ furrents(full_name)
       {double fontSize = 14,
       FontWeight fontWeight = FontWeight.normal,
       Color color = const Color(0xFF000000),
-      TextAlign textAlign = TextAlign.center}) {
+      TextAlign textAlign = TextAlign.left}) {
     return Text(
       text,
       style: GoogleFonts.dosis(
@@ -211,35 +221,48 @@ furrents(full_name)
 
   @override
   Widget build(BuildContext context) {
-    final tabs = ['Upcoming', 'Past'];
+    final now = DateTime.now();
+    bool isOngoing(Map<String, dynamic> b) {
+      final start = DateTime.tryParse(b['scheduled_start'] ?? '')?.toLocal();
+      return start != null && !now.isBefore(start);
+    }
+
+    final ongoing = upcomingBookings.where(isOngoing).toList();
+    final upcomingOnly = upcomingBookings.where((b) => !isOngoing(b)).toList();
+    final past = [
+      ...completedBookings,
+      ...cancelledBookings,
+      ...missedBookings,
+    ]..sort((a, b) {
+        final dateA = DateTime.tryParse(a['scheduled_start'] ?? '') ?? now;
+        final dateB = DateTime.tryParse(b['scheduled_start'] ?? '') ?? now;
+        return dateB.compareTo(dateA);
+      });
 
     List<Map<String, dynamic>> bookingsToShow;
-
-    if (selectedTabIndex == 0) {
-      bookingsToShow = upcomingBookings;
-    } else {
-      switch (selectedPastFilter) {
-        case 1:
-          bookingsToShow = cancelledBookings;
-          break;
-        case 2:
-          bookingsToShow = missedBookings;
-          break;
-        default:
-          bookingsToShow = completedBookings;
-      }
+    switch (selectedFilter) {
+      case 'Upcoming':
+        bookingsToShow = upcomingOnly;
+        break;
+      case 'Ongoing':
+        bookingsToShow = ongoing;
+        break;
+      case 'Completed':
+        bookingsToShow = completedBookings;
+        break;
+      case 'Cancelled':
+        bookingsToShow = cancelledBookings;
+        break;
+      case 'Missed':
+        bookingsToShow = missedBookings;
+        break;
+      default:
+        bookingsToShow = [...ongoing, ...upcomingOnly, ...past];
     }
 
     final query = searchQuery.trim().toLowerCase();
     if (query.isNotEmpty) {
-      final allBookings = [
-        ...upcomingBookings,
-        ...completedBookings,
-        ...cancelledBookings,
-        ...missedBookings,
-      ];
-
-      bookingsToShow = allBookings.where((booking) {
+      bookingsToShow = bookingsToShow.where((booking) {
         final pet = booking['pets'] as Map<String, dynamic>?;
 
         final service = booking['services'] as Map<String, dynamic>?;
@@ -296,127 +319,128 @@ furrents(full_name)
               child: Column(
                 children: [
                   const SizedBox(height: 16),
-                  Row(
-                    children: List.generate(tabs.length, (index) {
-                      final isSelected = selectedTabIndex == index;
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() => selectedTabIndex = index),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Expanded(
                           child: Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 8),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
-                              color: isSelected
-                                  ? const Color(0xFF6E4B3A)
-                                  : const Color(0xFFF2F2F2),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Center(
-                              child: Text(
-                                tabs[index],
-                                style: GoogleFonts.dosis(
-                                  fontSize: 18,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: isSelected
-                                      ? const Color(0xFFDDC7A9)
-                                      : const Color(0xFF6E4B3A),
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x14000000),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
                                 ),
-                              ),
+                              ],
                             ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 16),
-                  if (selectedTabIndex == 1) ...[
-                    Row(
-                      children: List.generate(3, (index) {
-                        final pastTabs = ['Completed', 'Cancelled', 'Missed'];
-                        final isSelected = selectedPastFilter == index;
-
-                        return Expanded(
-                          child: GestureDetector(
-                            onTap: () =>
-                                setState(() => selectedPastFilter = index),
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 8),
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? const Color(0xFF6E4B3A)
-                                    : const Color(0xFFF2F2F2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  pastTabs[index],
-                                  style: GoogleFonts.dosis(
+                            child: SizedBox(
+                              height: 48,
+                              child: TextField(
+                                controller: searchController,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                onChanged: (value) {
+                                  setState(() {
+                                    searchQuery = value;
+                                  });
+                                },
+                                style: GoogleFonts.dosis(
+                                  color: const Color(0xFF6E4B3A),
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: 'Search bookings',
+                                  hintStyle: GoogleFonts.dosis(
+                                    color: const Color(0xFFBDBDBD),
                                     fontSize: 16,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    color: isSelected
-                                        ? const Color(0xFFDDC7A9)
-                                        : const Color(0xFF6E4B3A),
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                  prefixIcon: const Icon(
+                                    Icons.search,
+                                    color: Color(0xFF6E4B3A),
+                                  ),
+                                  filled: true,
+                                  fillColor: const Color(0xFFFFFFFF),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                    horizontal: 16,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide.none,
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: TextField(
-                        controller: searchController,
-                        textCapitalization: TextCapitalization.sentences,
-                        onChanged: (value) {
-                          setState(() {
-                            searchQuery = value;
-                          });
-                        },
-                        style: GoogleFonts.dosis(
-                          color: const Color(0xFF6E4B3A),
                         ),
-                        decoration: InputDecoration(
-                          hintText: 'Search bookings',
-                          hintStyle: GoogleFonts.dosis(
-                            color: const Color(0xFFBDBDBD),
-                            fontSize: 16,
-                            fontWeight: FontWeight.w400,
-                          ),
-                          prefixIcon: const Icon(
-                            Icons.search,
-                            color: Color(0xFF6E4B3A),
-                          ),
-                          filled: true,
-                          fillColor: const Color(0xFFFFFFFF),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 0,
-                          ),
-                          border: OutlineInputBorder(
+                        const SizedBox(width: 12),
+                        PopupMenuButton<String>(
+                          position: PopupMenuPosition.under,
+                          offset: const Offset(0, 8),
+                          elevation: 8,
+                          shadowColor: const Color(0x33000000),
+                          color: const Color(0xFFF8F8F8),
+                          shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
+                          ),
+                          onSelected: (value) =>
+                              setState(() => selectedFilter = value),
+                          itemBuilder: (context) => _filters
+                              .map(
+                                (f) => PopupMenuItem<String>(
+                                  value: f,
+                                  height: 40,
+                                  child: Text(
+                                    f,
+                                    style: GoogleFonts.dosis(
+                                      fontSize: 16,
+                                      fontWeight: f == selectedFilter
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: const Color(0xFF6E4B3A),
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          child: Container(
+                            width: 130,
+                            height: 48,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFFFF),
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x14000000),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  selectedFilter,
+                                  style: GoogleFonts.dosis(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF6E4B3A),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.keyboard_arrow_down,
+                                  color: Color(0xFF6E4B3A),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -436,77 +460,112 @@ furrents(full_name)
                               final service =
                                   booking['services'] as Map<String, dynamic>?;
 
-                              final scheduledStart = DateTime.tryParse(
-                                      booking['scheduled_start'] ?? '')
-                                  ?.toLocal();
+                              final parsedStart = DateTime.tryParse(
+                                  booking['scheduled_start'] ?? '');
+                              final scheduledStart = parsedStart == null
+                                  ? null
+                                  : PhTime.fromUtc(parsedStart);
                               final formattedDate = scheduledStart != null
-                                  ? DateFormat('MMM d, h:mm a')
+                                  ? DateFormat('d MMM yy, h:mm a')
                                       .format(scheduledStart)
                                   : '';
 
                               final petPhotoUrl =
                                   pet?['profile_picture_url']?.toString() ?? '';
-                              final statusLabel =
-                                  _statusLabel(booking['status']);
+                              final baseLabel = _statusLabel(booking['status']);
+                              final statusLabel = baseLabel == 'Upcoming' &&
+                                      scheduledStart != null &&
+                                      !PhTime.now().isBefore(scheduledStart)
+                                  ? 'Ongoing'
+                                  : baseLabel;
 
-                              return Container(
-                                margin: const EdgeInsets.symmetric(vertical: 4),
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFFFFF),
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x33000000),
-                                      blurRadius: 4,
-                                      offset: Offset(0, 2),
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () async {
+                                  final result = await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          PawtnerBookingDetailsScreen(
+                                        booking: booking,
+                                        fromPawtnerBookingsScreen: true,
+                                      ),
                                     ),
-                                  ],
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      width: 90,
-                                      height: 90,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(12),
-                                        color: const Color(0xFFDDC7A9),
-                                        image: petPhotoUrl.isNotEmpty
-                                            ? DecorationImage(
-                                                image:
-                                                    NetworkImage(petPhotoUrl),
-                                                fit: BoxFit.cover,
-                                              )
+                                  );
+                                  if (result == true) _loadBookings();
+                                },
+                                child: Container(
+                                  margin:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFFFFF),
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x1F000000),
+                                        blurRadius: 4,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        width: 100,
+                                        height: 100,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          color: const Color(0xFFDDC7A9),
+                                          image: petPhotoUrl.isNotEmpty
+                                              ? DecorationImage(
+                                                  image:
+                                                      NetworkImage(petPhotoUrl),
+                                                  fit: BoxFit.cover,
+                                                )
+                                              : null,
+                                        ),
+                                        child: petPhotoUrl.isEmpty
+                                            ? const Icon(Icons.pets,
+                                                color: Color(0xFF6E4B3A),
+                                                size: 40)
                                             : null,
                                       ),
-                                      child: petPhotoUrl.isEmpty
-                                          ? const Icon(Icons.pets,
-                                              color: Color(0xFF6E4B3A),
-                                              size: 40)
-                                          : null,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: customText(
-                                                  service?['service_type'] ??
-                                                      '',
-                                                  fontSize: 18,
-                                                  fontWeight: FontWeight.w700,
-                                                  color:
-                                                      const Color(0xFF6E4B3A),
-                                                  textAlign: TextAlign.left,
+                                      const SizedBox(width: 16),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    booking['service_name'] ??
+                                                        service?[
+                                                            'service_name'] ??
+                                                        '',
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.dosis(
+                                                      fontSize: 18,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: const Color(
+                                                          0xFF6E4B3A),
+                                                    ),
+                                                  ),
                                                 ),
-                                              ),
-                                              if (query.isNotEmpty)
+                                                const SizedBox(width: 8),
                                                 Container(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                          minWidth: 80),
+                                                  alignment: Alignment.center,
                                                   padding: const EdgeInsets
                                                       .symmetric(
                                                       horizontal: 8,
@@ -521,84 +580,48 @@ furrents(full_name)
                                                   child: Text(
                                                     statusLabel,
                                                     style: GoogleFonts.dosis(
-                                                      fontSize: 12,
+                                                      fontSize: 14,
                                                       fontWeight:
                                                           FontWeight.w600,
-                                                      color: Colors.white,
+                                                      color: statusLabel ==
+                                                              'Upcoming'
+                                                          ? const Color(
+                                                              0xFF6E4B3A)
+                                                          : const Color(
+                                                              0xFFFFFFFF),
                                                     ),
                                                   ),
                                                 ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 5),
-                                          customText(
-                                            service?['service_name'] ?? '',
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w500,
-                                            color: const Color(0xFF6E4B3A),
-                                          ),
-                                          const SizedBox(height: 5),
-                                          customText(
-                                            booking['furrent_id'] == null
-                                                ? '${booking['guest_pet_type'] ?? ''} • ${booking['guest_pet_name'] ?? ''}'
-                                                : '${pet?['type'] ?? ''} • ${pet?['name'] ?? ''}',
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w500,
-                                            color: const Color(0xFF6E4B3A),
-                                          ),
-                                          const SizedBox(height: 5),
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              customText(
-                                                formattedDate,
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w400,
-                                                color: const Color(0xFF6E4B3A),
-                                              ),
-                                              TextButton(
-                                                onPressed: () async {
-                                                  final result =
-                                                      await Navigator.push(
-                                                    context,
-                                                    MaterialPageRoute(
-                                                      builder: (_) =>
-                                                          PawtnerBookingDetailsScreen(
-                                                        booking: booking,
-                                                        fromPawtnerBookingsScreen:
-                                                            true,
-                                                      ),
-                                                    ),
-                                                  );
-
-                                                  if (result == true) {
-                                                    _loadBookings();
-                                                  }
-                                                },
-                                                style: TextButton.styleFrom(
-                                                  padding: EdgeInsets.zero,
-                                                  minimumSize: const Size(0, 0),
-                                                  tapTargetSize:
-                                                      MaterialTapTargetSize
-                                                          .shrinkWrap,
-                                                ),
-                                                child: Text(
-                                                  'View Details',
-                                                  style: GoogleFonts.dosis(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w600,
-                                                    color:
-                                                        const Color(0xFF6E4B3A),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            customText(
+                                              'Furrent: ${booking['furrent_name'] ?? booking['furrents']?['full_name'] ?? booking['guest_name'] ?? ''}',
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w500,
+                                              color: const Color(0xFF6E4B3A),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            customText(
+                                              booking['furrent_id'] == null
+                                                  ? 'Pet: ${booking['guest_pet_name'] ?? ''} (${booking['guest_pet_type'] ?? ''})'
+                                                  : 'Pet: ${pet?['name'] ?? ''} (${pet?['type'] ?? ''})',
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w500,
+                                              color: const Color(0xFF6E4B3A),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            customText(
+                                              formattedDate,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w500,
+                                              color: const Color(0xFF6E4B3A),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               );
                             },
@@ -607,43 +630,41 @@ furrents(full_name)
                 ],
               ),
             ),
-      bottomNavigationBar: selectedTabIndex == 0
-          ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6E4B3A),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const PawtnerAddBookingScreen(),
-                        ),
-                      );
-                      if (!mounted) return;
-                      _loadBookings();
-                    },
-                    child: Text(
-                      'Add Booking',
-                      style: GoogleFonts.dosis(
-                        color: const Color(0xFFDDC7A9),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 18,
-                      ),
-                    ),
-                  ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF6E4B3A),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            )
-          : null,
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const PawtnerAddBookingScreen(),
+                  ),
+                );
+                if (!mounted) return;
+                _loadBookings();
+              },
+              child: Text(
+                'Add Booking',
+                style: GoogleFonts.dosis(
+                  color: const Color(0xFFDDC7A9),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

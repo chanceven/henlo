@@ -122,7 +122,7 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
+                  color: const Color(0xFFE0E0E0),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -335,7 +335,7 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
           ),
         ),
         IconButton(
-          icon: const Icon(Icons.check, color: Colors.green),
+          icon: const Icon(Icons.check, color: Color(0xFF2E7D32)),
           onPressed: _isSaving ? null : onConfirm,
         ),
         IconButton(
@@ -357,11 +357,11 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
         margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: const Color(0xFFFFFFFF),
           borderRadius: BorderRadius.circular(12),
           boxShadow: const [
             BoxShadow(
-              color: Colors.black12,
+              color: Color(0x1F000000),
               blurRadius: 4,
               offset: Offset(0, 2),
             )
@@ -379,6 +379,33 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
     );
   }
 
+  Widget _menuRow({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(icon, color: const Color(0xFF6E4B3A), size: 24),
+            const SizedBox(width: 16),
+            customText(label, fontSize: 16, fontWeight: FontWeight.w600),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menuDivider() => const Divider(
+        height: 2,
+        thickness: 2,
+        color: Color(0xFFEEEEEE),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -393,16 +420,16 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
                 children: [
                   Container(
                     width: double.infinity,
-                    margin: const EdgeInsets.fromLTRB(12, 36, 12, 0),
+                    margin: const EdgeInsets.fromLTRB(16, 36, 16, 0),
                     padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8F8F8),
-                      borderRadius: BorderRadius.circular(16),
+                      color: const Color(0xFFFFFFFF),
+                      borderRadius: BorderRadius.circular(12),
                       boxShadow: const [
                         BoxShadow(
                           color: Color(0x1F000000),
-                          blurRadius: 12,
-                          offset: Offset(0, 4),
+                          blurRadius: 4,
+                          offset: Offset(0, 2),
                         ),
                       ],
                     ),
@@ -596,63 +623,91 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 70),
+                  const SizedBox(height: 32),
 
-                  // MY PETS
-                  _buildCard(
-                    icon: Icons.pets,
-                    label: 'My Pets',
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const FurrentMyPetsScreen(),
+                  // MENU
+                  Container(
+                    margin:
+                        const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFFFF),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1F000000),
+                          blurRadius: 4,
+                          offset: Offset(0, 2),
                         ),
-                      );
-                    },
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        // MY PETS
+                        _menuRow(
+                          icon: Icons.pets,
+                          label: 'My Pets',
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const FurrentMyPetsScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        _menuDivider(),
+
+                        // ACCOUNT
+                        _menuRow(
+                          icon: Icons.manage_accounts_outlined,
+                          label: 'Account',
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AccountScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        _menuDivider(),
+
+                        // SETTINGS
+                        _menuRow(
+                          icon: Icons.settings_outlined,
+                          label: 'Settings',
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SettingsScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                        _menuDivider(),
+
+                        // SUPPORT
+                        _menuRow(
+                          icon: Icons.support_agent,
+                          label: 'Support',
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SupportScreen(
+                                  userType: 'furrent',
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
 
-                  _buildCard(
-                    icon: Icons.manage_accounts_outlined,
-                    label: 'Account',
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AccountScreen(),
-                        ),
-                      );
-                    },
-                  ),
-
-                  _buildCard(
-                    icon: Icons.settings_outlined,
-                    label: 'Settings',
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SettingsScreen(),
-                        ),
-                      );
-                    },
-                  ),
-
-                  _buildCard(
-                    icon: Icons.support_agent,
-                    label: 'Support',
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SupportScreen(
-                            userType: 'furrent',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-
+                  const SizedBox(height: 8),
                   _buildCard(
                     icon: Icons.logout,
                     label: 'Logout',
@@ -660,28 +715,40 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
                       final confirmed = await showDialog<bool>(
                         context: context,
                         builder: (context) => AlertDialog(
-                          content: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Are you sure you want to log out?',
-                                textAlign: TextAlign.center,
-                                style: GoogleFonts.dosis(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 17,
-                                  color: const Color(0xFF6E4B3A),
+                          backgroundColor: const Color(0xFFF8F8F8),
+                          insetPadding:
+                              const EdgeInsets.symmetric(horizontal: 24),
+                          contentPadding:
+                              const EdgeInsets.fromLTRB(24, 24, 24, 24),
+                          actionsPadding: const EdgeInsets.only(bottom: 28),
+                          content: SizedBox(
+                            width: double.maxFinite,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Are you sure you want to log out?',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.dosis(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 18,
+                                    color: const Color(0xFF6E4B3A),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                           actionsAlignment: MainAxisAlignment.center,
                           actions: [
                             SizedBox(
-                              width: 120,
+                              width: 140,
                               height: 40,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF6E4B3A)),
+                                    backgroundColor: const Color(0xFF6E4B3A),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(8))),
                                 onPressed: () => Navigator.pop(context, false),
                                 child: Text(
                                   'Cancel',
@@ -694,11 +761,14 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
                             ),
                             const SizedBox(width: 12),
                             SizedBox(
-                              width: 120,
+                              width: 140,
                               height: 40,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF8B0000)),
+                                    backgroundColor: const Color(0xFF8B0000),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(8))),
                                 onPressed: () => Navigator.pop(context, true),
                                 child: Text(
                                   'Logout',

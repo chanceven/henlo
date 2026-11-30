@@ -332,6 +332,8 @@ class _SignInScreenState extends State<SignInScreen> {
                                 ),
                                 child: TextField(
                                   controller: emailController,
+                                  keyboardType: TextInputType.emailAddress,
+                                  autocorrect: false,
                                   decoration: buildInputDecoration(
                                     'Email',
                                     Icons.email,

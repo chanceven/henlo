@@ -45,6 +45,46 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     );
   }
 
+  Widget _passwordRequirement(String label, bool met) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            met ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 18,
+            color: met ? const Color(0xFF2E7D32) : const Color(0xFFBDBDBD),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: GoogleFonts.dosis(
+              fontSize: 15,
+              color: met ? const Color(0xFF6E4B3A) : const Color(0xFF9E9E9E),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _passwordChecklist() {
+    final value = newPasswordController.text;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _passwordRequirement('At least 10 characters', value.length >= 10),
+          _passwordRequirement(
+              'At least one letter', value.contains(RegExp(r'[a-zA-Z]'))),
+          _passwordRequirement(
+              'At least one number', value.contains(RegExp(r'[0-9]'))),
+        ],
+      ),
+    );
+  }
+
   Future<void> _changePassword() async {
     final currentPassword = currentPasswordController.text;
     final newPassword = newPasswordController.text;
@@ -76,23 +116,11 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       return;
     }
 
-    if (newPassword.length < 8) {
-      _showMessage('Password must be at least 8 characters.');
-      return;
-    }
-
-    if (newPassword.length > 32) {
-      _showMessage('Password must not exceed 32 characters.');
-      return;
-    }
-
-    if (!newPassword.contains(RegExp(r'[0-9]'))) {
-      _showMessage('Password must contain at least one number.');
-      return;
-    }
-
-    if (!newPassword.contains(RegExp(r'[a-zA-Z]'))) {
-      _showMessage('Password must contain at least one letter.');
+    if (newPassword.length < 10 ||
+        newPassword.length > 32 ||
+        !newPassword.contains(RegExp(r'[0-9]')) ||
+        !newPassword.contains(RegExp(r'[a-zA-Z]'))) {
+      _showMessage('New password does not meet the requirements.');
       return;
     }
 
@@ -284,6 +312,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       controller: newPasswordController,
                       obscureText: obscureNewPassword,
                       textInputAction: TextInputAction.next,
+                      maxLength: 32,
+                      onChanged: (_) => setState(() {}),
                       decoration: buildInputDecoration(
                         hint: 'New Password',
                         obscure: obscureNewPassword,
@@ -292,13 +322,14 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                             obscureNewPassword = !obscureNewPassword;
                           });
                         },
-                      ),
+                      ).copyWith(counterText: ''),
                       style: GoogleFonts.dosis(
                         fontSize: 18,
                         fontWeight: FontWeight.w500,
                         color: const Color(0xFF6E4B3A),
                       ),
                     ),
+                    _passwordChecklist(),
 
                     const SizedBox(height: 16),
 
@@ -338,7 +369,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             padding: const EdgeInsets.all(16),
             child: SizedBox(
               width: double.infinity,
-              height: 52,
+              height: 50,
               child: ElevatedButton(
                 onPressed: isLoading ? null : _changePassword,
                 style: ElevatedButton.styleFrom(

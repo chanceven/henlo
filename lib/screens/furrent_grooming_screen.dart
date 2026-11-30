@@ -395,7 +395,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
       var query = supabase
           .from('services')
           .select(
-              '*, pawtners:pawtner_id(id, full_name, business_name, profile_picture_url, business_address, location_lat, location_long)')
+              '*, pawtners:pawtner_id(id, full_name, business_name, profile_picture_url, business_address, location_lat, location_long, verified)')
           .ilike('service_type', 'grooming')
           .eq('is_public', true);
 
@@ -405,19 +405,24 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
         query = query.ilike('service_subtype', '%home service%');
       }
 
-      final search =
-          _searchController.text.trim().replaceAll(RegExp(r'[,()]'), '');
-      if (search.isNotEmpty) {
-        query = query.or(
-          'service_name.ilike.%$search%,pawtners.full_name.ilike.%$search%,pawtners.business_name.ilike.%$search%',
-        );
-      }
+      final search = _searchController.text.trim().toLowerCase();
 
       final response = await query;
       var data = (response as List)
           .map((e) => e as Map<String, dynamic>)
-          .where((e) => e['pawtners'] != null)
-          .toList();
+          .where(
+              (e) => e['pawtners'] != null && e['pawtners']['verified'] == true)
+          .where((e) {
+        if (search.isEmpty) return true;
+        final serviceName = (e['service_name'] ?? '').toString().toLowerCase();
+        final fullName =
+            (e['pawtners']['full_name'] ?? '').toString().toLowerCase();
+        final businessName =
+            (e['pawtners']['business_name'] ?? '').toString().toLowerCase();
+        return serviceName.contains(search) ||
+            fullName.contains(search) ||
+            businessName.contains(search);
+      }).toList();
 
 // Sort by distance
       data.sort((a, b) {
@@ -491,14 +496,14 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
           spans.add(TextSpan(
               text: serviceName.substring(start, index),
               style: GoogleFonts.dosis(
-                  fontSize: 14,
+                  fontSize: 16,
                   fontWeight: FontWeight.w500,
                   color: const Color(0xFF6E4B3A))));
         }
         spans.add(TextSpan(
             text: serviceName.substring(index, index + search.length),
             style: GoogleFonts.dosis(
-                fontSize: 14,
+                fontSize: 16,
                 fontWeight: FontWeight.w500,
                 color: const Color(0xFFFDCB58))));
         start = index + search.length;
@@ -507,7 +512,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
         spans.add(TextSpan(
             text: serviceName.substring(start),
             style: GoogleFonts.dosis(
-                fontSize: 14,
+                fontSize: 16,
                 fontWeight: FontWeight.w500,
                 color: const Color(0xFF6E4B3A))));
       }
@@ -515,7 +520,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
       spans.add(TextSpan(
           text: serviceName,
           style: GoogleFonts.dosis(
-              fontSize: 14,
+              fontSize: 16,
               fontWeight: FontWeight.w500,
               color: const Color(0xFF6E4B3A))));
     }
@@ -533,7 +538,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
         );
       },
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
+        margin: const EdgeInsets.symmetric(vertical: 6),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: const Color(0xFFFDF5EB),
@@ -549,9 +554,10 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
             Text(
               '₱$price',
               style: GoogleFonts.dosis(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF6E4B3A)),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF6E4B3A))
+                  .copyWith(fontFamilyFallback: const ['Roboto', 'Arial']),
             ),
           ],
         ),
@@ -617,7 +623,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
           businessNameSpans.add(TextSpan(
             text: businessName.substring(start, index),
             style: GoogleFonts.dosis(
-              fontSize: 16,
+              fontSize: 18,
               fontWeight: FontWeight.w600,
               color: const Color(0xFF6E4B3A),
             ),
@@ -626,7 +632,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
         businessNameSpans.add(TextSpan(
           text: businessName.substring(index, index + search.length),
           style: GoogleFonts.dosis(
-            fontSize: 16,
+            fontSize: 18,
             fontWeight: FontWeight.w600,
             color: const Color(0xFFFDCB58),
           ),
@@ -637,7 +643,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
         businessNameSpans.add(TextSpan(
           text: businessName.substring(start),
           style: GoogleFonts.dosis(
-            fontSize: 16,
+            fontSize: 18,
             fontWeight: FontWeight.w600,
             color: const Color(0xFF6E4B3A),
           ),
@@ -647,7 +653,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
       businessNameSpans.add(TextSpan(
         text: businessName,
         style: GoogleFonts.dosis(
-          fontSize: 16,
+          fontSize: 18,
           fontWeight: FontWeight.w600,
           color: const Color(0xFF6E4B3A),
         ),
@@ -709,14 +715,13 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: selectedTab == 'All' && !showMiniCards
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.start,
                     children: [
                       Container(
-                        width: 72,
-                        height: 72,
-                        margin: search.isNotEmpty
-                            ? const EdgeInsets.only(top: 4)
-                            : EdgeInsets.zero,
+                        width: 76,
+                        height: 76,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(12),
                           color: const Color(0xFF6E4B3A),
@@ -738,6 +743,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: RichText(
@@ -747,19 +753,18 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                                 Row(
                                   children: [
                                     const Icon(Icons.star,
-                                        color: Color(0xFF6E4B3A), size: 16),
+                                        color: Color(0xFF6E4B3A), size: 18),
                                     const SizedBox(width: 2),
                                     Text(
                                       rating.toStringAsFixed(1),
                                       style: GoogleFonts.dosis(
-                                          fontSize: 14,
+                                          fontSize: 15,
                                           fontWeight: FontWeight.w600,
                                           color: const Color(0xFF6E4B3A)),
                                     ),
                                     if (rating >= 4.7)
                                       Container(
-                                        margin: const EdgeInsets.only(
-                                            left: 6, top: 2),
+                                        margin: const EdgeInsets.only(left: 6),
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
@@ -770,7 +775,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                                         child: Text(
                                           'Top Rated',
                                           style: GoogleFonts.dosis(
-                                            fontSize: 10,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w700,
                                             color: const Color(0xFF6E4B3A),
                                           ),
@@ -784,31 +789,30 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                             Text(
                               locationText,
                               style: GoogleFonts.dosis(
-                                  fontSize: 15, color: const Color(0xFF6E4B3A)),
+                                  fontSize: 16, color: const Color(0xFF6E4B3A)),
                             ),
                             const SizedBox(height: 6),
                             if (selectedTab == 'All')
                               Text(
                                 subtype,
                                 style: GoogleFonts.dosis(
-                                    fontSize: 15,
+                                    fontSize: 16,
                                     color: const Color(0xFF6E4B3A)),
                               ),
-                            const SizedBox(height: 6),
-                            if (showMiniCards)
-                              ...matchingServices
-                                  .where((s) => (s['service_name'] ?? '')
-                                      .toString()
-                                      .toLowerCase()
-                                      .contains(search))
-                                  .map((s) =>
-                                      _buildServiceMiniCard(s, pawtnerId))
-                                  .toList(),
                           ],
                         ),
                       ),
                     ],
                   ),
+                  if (showMiniCards) ...[
+                    const SizedBox(height: 12),
+                    ...matchingServices
+                        .where((s) => (s['service_name'] ?? '')
+                            .toString()
+                            .toLowerCase()
+                            .contains(search))
+                        .map((s) => _buildServiceMiniCard(s, pawtnerId)),
+                  ],
                 ],
               ),
             ),
@@ -853,7 +857,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                     color: isSelected
                         ? const Color(0xFFDDC7A9)
                         : const Color(0xFF6E4B3A),
-                    fontSize: 14,
+                    fontSize: 16,
                   ),
                 ),
               ),
@@ -930,7 +934,7 @@ class _FurrentGroomingScreenState extends State<FurrentGroomingScreen> {
                     ),
                     const SizedBox(height: 12),
                     Container(
-                      height: 44,
+                      height: 48,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFFFFF),

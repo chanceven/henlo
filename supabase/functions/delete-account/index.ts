@@ -1,7 +1,15 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { corsHeaders } from "npm:@supabase/supabase-js@^2/cors";
 
 Deno.serve(async (req) => {
+
+  if (req.method === "OPTIONS") {
+    return new Response("ok", {
+      headers: corsHeaders,
+    });
+  }
+
   try {
     const authHeader = req.headers.get("Authorization");
 
@@ -10,7 +18,10 @@ Deno.serve(async (req) => {
         JSON.stringify({ error: "Missing authorization header." }),
         {
           status: 401,
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+          },
         },
       );
     }
@@ -40,14 +51,16 @@ Deno.serve(async (req) => {
     );
 
     console.log("userError:", userError);
-    console.log("user:", user);
 
     if (userError || !user) {
       return new Response(
         JSON.stringify({ error: "User not found." }),
         {
           status: 401,
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+          },
         },
       );
     }
@@ -184,6 +197,46 @@ Deno.serve(async (req) => {
         .eq("id", user.id);
     }
 
+    // Delete the user's stored files (chat files are kept so the other
+    // side of the conversation can still see them)
+    const removeFolder = async (bucket: string, folder: string) => {
+      const { data: items, error: listError } = await supabase.storage
+        .from(bucket)
+        .list(folder, { limit: 1000 });
+
+      if (listError || !items) {
+        console.log(`list error (${bucket}):`, listError);
+        return;
+      }
+
+      const files: string[] = [];
+      for (const item of items) {
+        const path = `${folder}/${item.name}`;
+        if (item.id === null) {
+          await removeFolder(bucket, path);
+        } else {
+          files.push(path);
+        }
+      }
+
+      if (files.length > 0) {
+        const { error: removeError } = await supabase.storage
+          .from(bucket)
+          .remove(files);
+        if (removeError) {
+          console.log(`remove error (${bucket}):`, removeError);
+        }
+      }
+    };
+
+    try {
+      await removeFolder("profile_pictures", user.id);
+      await removeFolder("business_permits", user.id);
+      await removeFolder("govt_ids", user.id);
+    } catch (storageError) {
+      console.log("storage cleanup threw:", storageError);
+    }
+
     // Delete auth user
     const { error: deleteAuthError } =
       await supabase.auth.admin.deleteUser(user.id);
@@ -196,6 +249,7 @@ Deno.serve(async (req) => {
         {
           status: 500,
           headers: {
+            ...corsHeaders,
             "Content-Type": "application/json",
           },
         },
@@ -209,6 +263,7 @@ Deno.serve(async (req) => {
       {
         status: 200,
         headers: {
+          ...corsHeaders,
           "Content-Type": "application/json",
         },
       },
@@ -221,6 +276,7 @@ Deno.serve(async (req) => {
       {
         status: 500,
         headers: {
+          ...corsHeaders,
           "Content-Type": "application/json",
         },
       },

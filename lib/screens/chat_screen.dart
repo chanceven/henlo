@@ -90,6 +90,29 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _isBlocked = false;
   bool _otherUnverified = false;
 
+  final Map<String, Future<String?>> _signedUrlFutures = {};
+
+  Future<String?> _signedUrlFor(String fileUrl) {
+    return _signedUrlFutures.putIfAbsent(fileUrl, () async {
+      try {
+        var path = fileUrl;
+        const marker = '/chat_files/';
+        final markerIndex = path.indexOf(marker);
+        if (markerIndex != -1) {
+          path = path.substring(markerIndex + marker.length);
+          final queryIndex = path.indexOf('?');
+          if (queryIndex != -1) path = path.substring(0, queryIndex);
+        }
+        return await supabase.storage
+            .from('chat_files')
+            .createSignedUrl(path, 60 * 60 * 24);
+      } catch (e) {
+        debugPrint('Error creating signed URL: $e');
+        return null;
+      }
+    });
+  }
+
   Future<void> _checkOtherVerified() async {
     if (widget.currentUserType != 'furrent') return;
     try {
@@ -412,14 +435,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
           );
 
-      final signedUrl = await supabase.storage
-          .from('chat_files')
-          .createSignedUrl(fileName, 60 * 60 * 24 * 365);
-
       const imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
       final isImage = imageExtensions.contains(ext.toLowerCase());
 
-      await _sendMessage(fileUrl: signedUrl, isImageFile: isImage);
+      await _sendMessage(fileUrl: fileName, isImageFile: isImage);
     } on StorageException catch (e) {
       debugPrint("Storage error: ${e.message}");
       if (mounted) {
@@ -1088,60 +1107,89 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       if (msg['file_url'] != null)
-                                        GestureDetector(
-                                          onTap: () async {
-                                            final url =
-                                                msg['file_url'] as String;
-                                            final isImage = RegExp(
-                                                    r'\.(jpg|jpeg|png|gif|webp)',
-                                                    caseSensitive: false)
-                                                .hasMatch(url);
+                                        FutureBuilder<String?>(
+                                          future: _signedUrlFor(
+                                              msg['file_url'] as String),
+                                          builder: (context, snapshot) {
+                                            final contentColor = isMe
+                                                ? const Color(0xFFF8F8F8)
+                                                : const Color(0xFF6E4B3A);
 
-                                            if (isImage) {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (_) =>
-                                                      _FullScreenImageViewer(
-                                                          imageUrl: url),
-                                                  fullscreenDialog: true,
-                                                ),
-                                              );
-                                            } else {
-                                              final uri = Uri.parse(url);
-                                              await launchUrl(uri,
-                                                  mode: LaunchMode
-                                                      .externalApplication);
-                                            }
-                                          },
-                                          child: Image.network(
-                                            msg['file_url'],
-                                            width: 200,
-                                            errorBuilder: (_, __, ___) => Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(Icons.broken_image,
-                                                    size: 16,
-                                                    color: isMe
-                                                        ? const Color(
-                                                            0xFFF8F8F8)
-                                                        : const Color(
-                                                            0xFF6E4B3A)),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  'Photo unavailable',
-                                                  style: GoogleFonts.dosis(
-                                                    fontSize: 15,
-                                                    color: isMe
-                                                        ? const Color(
-                                                            0xFFF8F8F8)
-                                                        : const Color(
-                                                            0xFF6E4B3A),
+                                            Widget unavailable() => Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(Icons.broken_image,
+                                                        size: 16,
+                                                        color: contentColor),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      'Photo unavailable',
+                                                      style: GoogleFonts.dosis(
+                                                        fontSize: 15,
+                                                        color: contentColor,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                );
+
+                                            if (snapshot.connectionState !=
+                                                ConnectionState.done) {
+                                              return SizedBox(
+                                                width: 200,
+                                                height: 120,
+                                                child: Center(
+                                                  child: SizedBox(
+                                                    width: 22,
+                                                    height: 22,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      color: contentColor,
+                                                      strokeWidth: 2,
+                                                    ),
                                                   ),
                                                 ),
-                                              ],
-                                            ),
-                                          ),
+                                              );
+                                            }
+
+                                            final url = snapshot.data;
+                                            if (url == null) {
+                                              return unavailable();
+                                            }
+
+                                            return GestureDetector(
+                                              onTap: () async {
+                                                final isImage = RegExp(
+                                                        r'\.(jpg|jpeg|png|gif|webp)',
+                                                        caseSensitive: false)
+                                                    .hasMatch(msg['file_url']
+                                                        as String);
+
+                                                if (isImage) {
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          _FullScreenImageViewer(
+                                                              imageUrl: url),
+                                                      fullscreenDialog: true,
+                                                    ),
+                                                  );
+                                                } else {
+                                                  final uri = Uri.parse(url);
+                                                  await launchUrl(uri,
+                                                      mode: LaunchMode
+                                                          .externalApplication);
+                                                }
+                                              },
+                                              child: Image.network(
+                                                url,
+                                                width: 200,
+                                                errorBuilder: (_, __, ___) =>
+                                                    unavailable(),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       if (msg['message'] != null &&
                                           msg['message'].toString().isNotEmpty)

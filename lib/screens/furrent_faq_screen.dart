@@ -39,8 +39,10 @@ class _FurrentFAQScreenState extends State<FurrentFAQScreen> {
     setState(() => isLoading = true);
 
     try {
-      final List<dynamic> response =
-          await supabase.from('furrent_faqs').select('*').order('created_at');
+      final List<dynamic> response = await supabase
+          .from('furrent_faqs')
+          .select('*')
+          .order('sort_order', ascending: true);
 
       final faqList = response
           .where((item) => item != null)

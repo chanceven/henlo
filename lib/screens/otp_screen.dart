@@ -15,6 +15,9 @@ class OtpScreen extends StatefulWidget {
   final String? businessType;
   final String? availableAreas;
   final List<Map<String, dynamic>>? storeHours;
+  final String? city;
+  final num? locationLat;
+  final num? locationLong;
 
   const OtpScreen({
     super.key,
@@ -27,6 +30,9 @@ class OtpScreen extends StatefulWidget {
     this.businessType,
     this.availableAreas,
     this.storeHours,
+    this.city,
+    this.locationLat,
+    this.locationLong,
   });
 
   @override
@@ -195,9 +201,9 @@ class _OtpScreenState extends State<OtpScreen> {
           'contact_number': widget.contact,
           'business_name': widget.businessName,
           'business_address': widget.location,
-          'city': null,
-          'location_lat': null,
-          'location_long': null,
+          'city': widget.city,
+          'location_lat': widget.locationLat,
+          'location_long': widget.locationLong,
           'service_type': widget.typeOfService,
           'business_type': widget.businessType,
           'available_areas': widget.availableAreas,

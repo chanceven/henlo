@@ -28,6 +28,23 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
   final TextEditingController _confirmCtrl = TextEditingController();
   final TextEditingController businessNameController = TextEditingController();
   final TextEditingController locationController = TextEditingController();
+
+  // Full address saved to the database; the field shows street and city only.
+  String _businessAddress = '';
+  String? _city;
+  num? _lat;
+  num? _lng;
+
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
   List<String> selectedServices = [];
   List<String> selectedBusinessTypes = [];
   List<String> selectedAreas = [];
@@ -521,15 +538,30 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
                             final detailResponse =
                                 await PlacesService.details(placeId);
                             final formattedAddress =
-                                detailResponse['formattedAddress'] ?? mainText;
-                            final addressParts = formattedAddress.split(',');
-                            final shortAddress = addressParts.length > 2
-                                ? addressParts.take(2).join(',').trim()
-                                : formattedAddress;
+                                (detailResponse['formattedAddress'] ??
+                                        mainText)
+                                    .toString();
+                            final components =
+                                (detailResponse['addressComponents'] as List?) ??
+                                    [];
+                            String? city;
+                            for (final c in components) {
+                              final types = (c['types'] as List?) ?? [];
+                              if (types.contains('locality')) {
+                                city = c['longText']?.toString();
+                                break;
+                              }
+                            }
+                            final location = detailResponse['location'];
 
                             if (!mounted) return;
                             setState(() {
-                              locationController.text = shortAddress;
+                              _businessAddress = formattedAddress;
+                              locationController.text =
+                                  _shortAddress(formattedAddress);
+                              _city = city;
+                              _lat = location?['latitude'] as num?;
+                              _lng = location?['longitude'] as num?;
                             });
 
                             if (context.mounted) Navigator.pop(context);
@@ -808,9 +840,6 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
         builder: (context, constraints) {
           return SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
-            ),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: IntrinsicHeight(
@@ -1464,7 +1493,10 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
             name: _nameCtrl.text.trim(),
             contact: _contactCtrl.text.trim(),
             businessName: businessNameController.text.trim(),
-            location: locationController.text.trim(),
+            location: _businessAddress,
+            city: _city,
+            locationLat: _lat,
+            locationLong: _lng,
             typeOfService: selectedServices.join(", "),
             businessType: selectedBusinessTypes.join(", "),
             availableAreas: selectedAreas.join(", "),
@@ -1778,7 +1810,7 @@ class _PawtnerSignUpScreenState extends State<PawtnerSignUpScreen> {
         },
         behavior: HitTestBehavior.opaque,
         child: Scaffold(
-          resizeToAvoidBottomInset: false,
+          resizeToAvoidBottomInset: _currentStep == 1,
           backgroundColor: const Color(0xFFF8F8F8),
           appBar: AppBar(
             backgroundColor: const Color(0xFFF8F8F8),

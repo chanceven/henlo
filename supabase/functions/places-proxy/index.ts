@@ -44,7 +44,7 @@ serve(async (req) => {
       };
     } else if (action === "details") {
       url = `${BASE}/places/${params.placeId}`;
-      fieldMask = "location,displayName,formattedAddress";
+      fieldMask = "location,displayName,formattedAddress,addressComponents";
       method = "GET";
     } else {
       return new Response(JSON.stringify({ error: "Unknown action" }), {

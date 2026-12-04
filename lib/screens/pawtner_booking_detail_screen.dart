@@ -416,6 +416,25 @@ class _PawtnerBookingDetailsScreenState
     }
   }
 
+  Future<void> _openMap(String address) async {
+    final query = address.trim();
+    if (query.isEmpty) return;
+
+    try {
+      final opened = await launchUrl(
+        Uri.https('www.google.com', '/maps/search/', {
+          'api': '1',
+          'query': query,
+        }),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) _showToast('Unable to open Google Maps.');
+    } catch (e) {
+      debugPrint('Error opening map: $e');
+      _showToast('Unable to open Google Maps.');
+    }
+  }
+
   Future<void> _markAsMissed() async {
     if (_isSaving) return;
 
@@ -1172,7 +1191,17 @@ class _PawtnerBookingDetailsScreenState
               final isClosed = status.toLowerCase() == 'cancelled' ||
                   status.toLowerCase() == 'missed';
               final notes = (booking['notes'] ?? '').toString().trim();
-              final address = (booking['furrent_address'] ?? '').toString();
+              final address =
+                  (booking['furrent_address'] ?? booking['guest_address'] ?? '')
+                      .toString();
+              final addressParts = address
+                  .split(',')
+                  .map((p) => p.trim())
+                  .where((p) => p.isNotEmpty)
+                  .toList();
+              final displayAddress = addressParts.length >= 4
+                  ? '${addressParts.first}, ${addressParts[addressParts.length - 3]}'
+                  : address;
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1230,7 +1259,12 @@ class _PawtnerBookingDetailsScreenState
                           infoRow('Pick-up', formattedPickup),
                         ] else
                           infoRow('Schedule', formattedSchedule),
-                        if (address.isNotEmpty) infoRow('Address', address),
+                        if (address.isNotEmpty)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _openMap(address),
+                            child: infoRow('Address', displayAddress),
+                          ),
                       ],
                     ),
                   ),

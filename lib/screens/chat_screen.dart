@@ -1057,7 +1057,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                             .toLocal()),
                                     style: GoogleFonts.dosis(
                                       color: const Color(0xFF6E4B3A),
-                                      fontSize: 14,
+                                      fontSize: 15,
                                     ),
                                   ),
                                 ),
@@ -1148,7 +1148,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         Text(
                                           msg['message'],
                                           style: GoogleFonts.dosis(
-                                            fontSize: 16,
+                                            fontSize: 17,
                                             fontWeight: FontWeight.w500,
                                             color: isMe
                                                 ? const Color(0xFFF8F8F8)
@@ -1161,10 +1161,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         child: Text(
                                           time,
                                           style: GoogleFonts.dosis(
-                                              fontSize: 12,
+                                              fontSize: 13,
                                               color: isMe
                                                   ? const Color(0xFFF8F8F8)
-                                                  : const Color(0xFFBDBDBD)),
+                                                  : const Color(0xFF8C7A70)),
                                         ),
                                       ),
                                     ],
@@ -1256,6 +1256,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                 ? 'This Pawtner is currently unavailable.'
                                                 : 'You can no longer message this user.',
                                         style: GoogleFonts.dosis(
+                                          fontSize: 17,
                                           color: const Color(0xFFBDBDBD),
                                         ),
                                       ),
@@ -1273,11 +1274,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         }
                                       },
                                       style: GoogleFonts.dosis(
+                                        fontSize: 17,
                                         color: const Color(0xFF6E4B3A),
                                       ),
                                       decoration: InputDecoration(
                                         hintText: 'Type a message',
                                         hintStyle: GoogleFonts.dosis(
+                                          fontSize: 17,
                                           color: const Color(0xFFBDBDBD),
                                         ),
                                         enabledBorder: OutlineInputBorder(

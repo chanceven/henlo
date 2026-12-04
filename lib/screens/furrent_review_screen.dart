@@ -136,7 +136,7 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
           elevation: 0,
           centerTitle: true,
           title: Text(
-            'Review',
+            'Add Review',
             style: GoogleFonts.dosis(
               fontSize: 24,
               fontWeight: FontWeight.w600,
@@ -167,8 +167,8 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                       child: Row(
                         children: [
                           Container(
-                            width: 60,
-                            height: 60,
+                            width: 72,
+                            height: 72,
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(8),
                               color: const Color(0xFF6E4B3A),
@@ -192,7 +192,7 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                                 Text(
                                   pawtnerName,
                                   style: GoogleFonts.dosis(
-                                    fontSize: 16,
+                                    fontSize: 18,
                                     fontWeight: FontWeight.w600,
                                     color: const Color(0xFF6E4B3A),
                                   ),
@@ -201,7 +201,7 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                                 Text(
                                   serviceName,
                                   style: GoogleFonts.dosis(
-                                    fontSize: 14,
+                                    fontSize: 17,
                                     fontWeight: FontWeight.w500,
                                     color: const Color(0xFF6E4B3A),
                                   ),
@@ -210,7 +210,7 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                                 Text(
                                   scheduledStart,
                                   style: GoogleFonts.dosis(
-                                    fontSize: 12,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w400,
                                     color: const Color(0xFF6E4B3A),
                                   ),
@@ -225,7 +225,7 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                     Text(
                       'How was your experience?',
                       style: GoogleFonts.dosis(
-                        fontSize: 20,
+                        fontSize: 22,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF6E4B3A),
                       ),
@@ -254,13 +254,13 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                       maxLines: 5,
                       style: GoogleFonts.dosis(
                         color: const Color(0xFF6E4B3A),
-                        fontSize: 16,
+                        fontSize: 17,
                       ),
                       decoration: InputDecoration(
                         hintText: 'Share your experience',
                         hintStyle: GoogleFonts.dosis(
                           color: const Color(0xFFAAAAAA),
-                          fontSize: 16,
+                          fontSize: 17,
                         ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -299,7 +299,14 @@ class _FurrentReviewScreenState extends State<FurrentReviewScreen> {
                   ),
                 ),
                 child: isSaving
-                    ? const CircularProgressIndicator(color: Color(0xFFDDC7A9))
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFDDC7A9),
+                        ),
+                      )
                     : Text(
                         'Submit Review',
                         style: GoogleFonts.dosis(

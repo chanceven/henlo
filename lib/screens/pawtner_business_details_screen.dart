@@ -37,6 +37,23 @@ class _PawtnerBusinessDetailsScreenState
   final TextEditingController availableAreasController =
       TextEditingController();
 
+  // Full address saved to the database; the field shows street and city only.
+  String _businessAddress = '';
+  String? _city;
+  num? _lat;
+  num? _lng;
+
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
+
   String? businessPermitName;
   String? governmentIdName;
 
@@ -879,7 +896,11 @@ class _PawtnerBusinessDetailsScreenState
 
   void loadData() {
     businessNameController.text = pawtner['business_name']?.toString() ?? '';
-    locationController.text = pawtner['business_address']?.toString() ?? '';
+    _businessAddress = pawtner['business_address']?.toString() ?? '';
+    locationController.text = _shortAddress(_businessAddress);
+    _city = pawtner['city']?.toString();
+    _lat = pawtner['location_lat'] as num?;
+    _lng = pawtner['location_long'] as num?;
 
     // Service Type
     final dbServices = pawtner['service_type']?.toString() ?? '';
@@ -1336,15 +1357,32 @@ class _PawtnerBusinessDetailsScreenState
                                 await PlacesService.details(placeId);
 
                             final formattedAddress =
-                                detailResponse['formattedAddress'] ?? mainText;
-                            final addressParts = formattedAddress.split(',');
-                            final shortAddress = addressParts.length > 2
-                                ? addressParts.take(2).join(',').trim()
-                                : formattedAddress;
+                                (detailResponse['formattedAddress'] ?? mainText)
+                                    .toString();
+                            final components =
+                                (detailResponse['addressComponents']
+                                        as List?) ??
+                                    [];
+                            String? city;
+                            for (final c in components) {
+                              final types = (c['types'] as List?) ?? [];
+                              if (types.contains('locality')) {
+                                city = c['longText']?.toString();
+                                break;
+                              }
+                            }
+                            final location = detailResponse['location'];
 
                             if (!context.mounted) return;
                             setState(() {
-                              locationController.text = shortAddress;
+                              _businessAddress = formattedAddress;
+                              locationController.text =
+                                  _shortAddress(formattedAddress);
+                              if (city != null) _city = city;
+                              if (location != null) {
+                                _lat = location['latitude'] as num?;
+                                _lng = location['longitude'] as num?;
+                              }
                             });
                             Navigator.pop(context);
                           } catch (e) {
@@ -1602,7 +1640,10 @@ class _PawtnerBusinessDetailsScreenState
                           'business_name': businessNameController.text,
                           'service_type': serviceTypeController.text,
                           'business_type': businessTypeController.text,
-                          'business_address': locationController.text,
+                          'business_address': _businessAddress,
+                          'city': _city,
+                          'location_lat': _lat,
+                          'location_long': _lng,
                           'available_areas': availableAreasController.text,
                           'closed_from':
                               _tempClosed ? _dateToDb(_closedFrom!) : null,
@@ -1649,7 +1690,10 @@ class _PawtnerBusinessDetailsScreenState
                         'business_name': businessNameController.text,
                         'service_type': serviceTypeController.text,
                         'business_type': businessTypeController.text,
-                        'business_address': locationController.text,
+                        'business_address': _businessAddress,
+                        'city': _city,
+                        'location_lat': _lat,
+                        'location_long': _lng,
                         'available_areas': availableAreasController.text,
                         'closed_from':
                             _tempClosed ? _dateToDb(_closedFrom!) : null,

@@ -625,7 +625,7 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
 
                   const SizedBox(height: 32),
 
-                  // MENU
+                  // MY PETS MENU
                   Container(
                     margin:
                         const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
@@ -656,8 +656,30 @@ class _FurrentProfileScreenState extends State<FurrentProfileScreen> {
                             );
                           },
                         ),
-                        _menuDivider(),
+                      ],
+                    ),
+                  ),
 
+                  const SizedBox(height: 8),
+
+                  // MENU
+                  Container(
+                    margin:
+                        const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFFFF),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1F000000),
+                          blurRadius: 4,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
                         // ACCOUNT
                         _menuRow(
                           icon: Icons.manage_accounts_outlined,

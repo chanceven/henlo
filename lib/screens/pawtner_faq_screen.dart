@@ -40,8 +40,10 @@ class _PawtnerFAQScreenState extends State<PawtnerFAQScreen> {
     setState(() => isLoading = true);
 
     try {
-      final List<dynamic> response =
-          await supabase.from('pawtner_faqs').select('*').order('created_at');
+      final List<dynamic> response = await supabase
+          .from('pawtner_faqs')
+          .select('*')
+          .order('sort_order', ascending: true);
 
       final faqList = response
           .where((item) => item != null)

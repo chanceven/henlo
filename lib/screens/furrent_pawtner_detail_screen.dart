@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'furrent_pawtner_ratings_screen.dart';
 import 'chat_screen.dart';
 import 'furrent_add_pet_screen.dart';
@@ -10,9 +11,14 @@ import 'furrent_book_boarding_screen.dart';
 class FurrentPawtnerDetailScreen extends StatefulWidget {
   final String pawtnerId;
   final String? initialServiceId;
+  final String? initialTab;
 
-  const FurrentPawtnerDetailScreen(
-      {super.key, required this.pawtnerId, this.initialServiceId});
+  const FurrentPawtnerDetailScreen({
+    super.key,
+    required this.pawtnerId,
+    this.initialServiceId,
+    this.initialTab,
+  });
 
   @override
   State<FurrentPawtnerDetailScreen> createState() =>
@@ -32,12 +38,29 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
   late final Future<({double average, int count})> _ratingFuture =
       _getAverageRating(widget.pawtnerId);
   List<String> serviceTypes = ['Grooming', 'Boarding', 'Training'];
-  final ScrollController _scrollController = ScrollController();
   final Map<String, GlobalKey> _serviceKeys = {};
   String? _serviceIdToScroll;
   List<Map<String, dynamic>> furrentPets = [];
 
-  final Map<String, AnimationController> _wiggleControllers = {};
+  String? _highlightedServiceId;
+  late final AnimationController _pulseController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3600),
+  );
+  late final Animation<double> _pulse = TweenSequence<double>([
+    for (var i = 0; i < 3; i++) ...[
+      TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 1,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 0.0)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 1,
+      ),
+    ],
+  ]).animate(_pulseController);
   String _storeHours = '';
 
   @override
@@ -128,6 +151,25 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     );
   }
 
+  Future<void> _openMap(String address) async {
+    final query = address.trim();
+    if (query.isEmpty) return;
+
+    try {
+      final opened = await launchUrl(
+        Uri.https('www.google.com', '/maps/search/', {
+          'api': '1',
+          'query': query,
+        }),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) _showToast('Unable to open Google Maps.');
+    } catch (e) {
+      debugPrint('Error opening map: $e');
+      _showToast('Unable to open Google Maps.');
+    }
+  }
+
   Future<void> _loadPawtnerDetails() async {
     setState(() => isLoading = true);
 
@@ -167,20 +209,9 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
         servicesByType[type]!.add(s);
       }
 
-      for (var list in servicesByType.values) {
-        for (var service in list) {
-          final serviceId = service['id'].toString();
-          _wiggleControllers[serviceId] = AnimationController(
-            vsync: this,
-            duration: const Duration(milliseconds: 300),
-            lowerBound: -0.05,
-            upperBound: 0.05,
-          );
-        }
-      }
-
       if (widget.initialServiceId != null) {
         _serviceIdToScroll = widget.initialServiceId;
+        _highlightedServiceId = widget.initialServiceId;
 
         for (int i = 0; i < serviceTypes.length; i++) {
           final type = serviceTypes[i];
@@ -195,25 +226,32 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
           Future.delayed(const Duration(milliseconds: 200), () {
             if (!mounted) return;
             final key = _serviceKeys[_serviceIdToScroll!];
-            if (key != null && key.currentContext != null) {
-              Scrollable.ensureVisible(
-                key.currentContext!,
-                duration: const Duration(milliseconds: 300),
-                alignment: 0.1,
-              );
-
-              final controller = _wiggleControllers[_serviceIdToScroll!];
-              if (controller != null) {
-                controller.repeat(reverse: true);
-                Future.delayed(const Duration(seconds: 1), () {
-                  if (!mounted) return;
-                  controller.stop();
-                  controller.value = 0;
-                });
+            final cardContext = key?.currentContext;
+            if (cardContext != null && cardContext.mounted) {
+              final list = Scrollable.maybeOf(cardContext);
+              final card = cardContext.findRenderObject();
+              if (list != null && card != null) {
+                list.position.ensureVisible(
+                  card,
+                  alignment: 0.1,
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOut,
+                );
               }
             }
           });
+
+          Future.delayed(const Duration(milliseconds: 500), () {
+            if (!mounted) return;
+            _pulseController.forward(from: 0).whenComplete(() {
+              if (!mounted) return;
+              setState(() => _highlightedServiceId = null);
+            });
+          });
         });
+      } else if (widget.initialTab != null) {
+        final tabIndex = serviceTypes.indexOf(widget.initialTab!);
+        if (tabIndex != -1) _tabController.index = tabIndex;
       }
 
       if (!mounted) return;
@@ -417,13 +455,7 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                                         )
                                       : null,
                                   child: Text(
-                                    (pet['breed'] != null &&
-                                            pet['breed']
-                                                .toString()
-                                                .trim()
-                                                .isNotEmpty)
-                                        ? '${pet['name']} (${pet['type']})'
-                                        : '${pet['name']}',
+                                    '${pet['name']} (${pet['type']})',
                                     style: GoogleFonts.dosis(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
@@ -453,7 +485,7 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
   Widget _buildServiceCard(Map<String, dynamic> service) {
     final serviceId = service['id'].toString();
     _serviceKeys.putIfAbsent(serviceId, () => GlobalKey());
-    final wiggle = _wiggleControllers[serviceId];
+    final isHighlighted = _highlightedServiceId == serviceId;
 
     final serviceName = service['service_name'] ?? 'Service';
     final description = service['description'] ?? '';
@@ -472,127 +504,135 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
           : '$hours ${hours == 1 ? 'hour' : 'hours'} $minutes minutes';
     }
 
-    return AnimatedBuilder(
-      animation: wiggle ?? const AlwaysStoppedAnimation(0),
-      builder: (context, child) {
-        final offset = wiggle != null ? wiggle.value * 10 : 0.0;
-        return Transform.translate(
-          offset: Offset(offset, 0),
-          child: child,
-        );
-      },
-      child: GestureDetector(
-        onHorizontalDragEnd: (details) {
-          final currentIndex = serviceTypes.indexOf(serviceType);
-          if (details.primaryVelocity != null) {
-            if (details.primaryVelocity! < 0) {
-              if (currentIndex < serviceTypes.length - 1) {
-                _tabController.animateTo(currentIndex + 1);
-                setState(() {});
-              }
-            } else if (details.primaryVelocity! > 0) {
-              if (currentIndex > 0) {
-                _tabController.animateTo(currentIndex - 1);
-                setState(() {});
-              }
+    const brown = Color(0xFF6E4B3A);
+    const tan = Color(0xFFDDC7A9);
+    const white = Color(0xFFFFFFFF);
+
+    return GestureDetector(
+      onHorizontalDragEnd: (details) {
+        final currentIndex = serviceTypes.indexOf(serviceType);
+        if (details.primaryVelocity != null) {
+          if (details.primaryVelocity! < 0) {
+            if (currentIndex < serviceTypes.length - 1) {
+              _tabController.animateTo(currentIndex + 1);
+              setState(() {});
+            }
+          } else if (details.primaryVelocity! > 0) {
+            if (currentIndex > 0) {
+              _tabController.animateTo(currentIndex - 1);
+              setState(() {});
             }
           }
-        },
-        child: Container(
-          key: _serviceKeys[serviceId],
-          margin: const EdgeInsets.symmetric(vertical: 8),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFFFF),
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x33000000),
-                blurRadius: 4,
-                offset: Offset(0, 2),
-              )
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      serviceName,
-                      style: GoogleFonts.dosis(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF6E4B3A),
-                      ),
-                    ),
-                  ),
-                  IntrinsicWidth(
-                    child: Text(
-                      '₱$price',
-                      style: GoogleFonts.dosis(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF6E4B3A),
-                      ).copyWith(fontFamilyFallback: const ['Roboto', 'Arial']),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                description,
-                style: GoogleFonts.dosis(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF6E4B3A),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Duration: $durationText',
-                      style: GoogleFonts.dosis(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF6E4B3A),
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      if (!_acceptingBookings) return;
-                      _showSelectPetModal(serviceId, serviceType == 'Boarding');
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: _acceptingBookings
-                            ? const Color(0xFF6E4B3A)
-                            : const Color(0xFFE0E0E0),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+        }
+      },
+      child: AnimatedBuilder(
+        key: _serviceKeys[serviceId],
+        animation:
+            isHighlighted ? _pulse : const AlwaysStoppedAnimation<double>(0),
+        builder: (context, _) {
+          final t = isHighlighted ? _pulse.value : 0.0;
+          final cardColor = Color.lerp(white, brown, t)!;
+          final textColor = Color.lerp(brown, tan, t)!;
+          final buttonColor = _acceptingBookings
+              ? Color.lerp(brown, tan, t)!
+              : const Color(0xFFE0E0E0);
+          final buttonTextColor = _acceptingBookings
+              ? Color.lerp(tan, brown, t)!
+              : const Color(0xFF9E9E9E);
+
+          return Container(
+            margin: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 2),
+                )
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
                       child: Text(
-                        'Book Now',
+                        serviceName,
                         style: GoogleFonts.dosis(
-                          fontSize: 14,
+                          fontSize: 17,
                           fontWeight: FontWeight.w600,
-                          color: _acceptingBookings
-                              ? const Color(0xFFDDC7A9)
-                              : const Color(0xFF9E9E9E),
+                          color: textColor,
                         ),
                       ),
                     ),
+                    IntrinsicWidth(
+                      child: Text(
+                        '₱$price',
+                        style: GoogleFonts.dosis(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
+                        ).copyWith(
+                            fontFamilyFallback: const ['Roboto', 'Arial']),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  description,
+                  style: GoogleFonts.dosis(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w400,
+                    color: textColor,
                   ),
-                ],
-              ),
-            ],
-          ),
-        ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Duration: $durationText',
+                        style: GoogleFonts.dosis(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: textColor,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        if (!_acceptingBookings) return;
+                        _showSelectPetModal(
+                            serviceId, serviceType == 'Boarding');
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: buttonColor,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'Book Now',
+                          style: GoogleFonts.dosis(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: buttonTextColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -629,7 +669,7 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
   }
 
   TableRow _infoTableRow(String label, String value,
-      {bool singleLine = false}) {
+      {bool singleLine = false, VoidCallback? onTap}) {
     final style = GoogleFonts.dosis(
       fontSize: 17,
       fontWeight: FontWeight.w400,
@@ -637,20 +677,28 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     );
     return TableRow(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8, right: 12),
-          child: Text(
-            label,
-            style: style.copyWith(fontWeight: FontWeight.w600),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8, right: 12),
+            child: Text(
+              label,
+              style: style.copyWith(fontWeight: FontWeight.w600),
+            ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            value,
-            maxLines: singleLine ? 1 : null,
-            overflow: singleLine ? TextOverflow.ellipsis : null,
-            style: style,
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              value,
+              maxLines: singleLine ? 1 : null,
+              overflow: singleLine ? TextOverflow.ellipsis : null,
+              style: style,
+            ),
           ),
         ),
       ],
@@ -673,6 +721,14 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     final availableAreas = pawtner?['available_areas'] ?? '';
 
     final fullAddress = businessAddress.toString().trim();
+    final addressParts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final displayAddress = addressParts.length >= 4
+        ? '${addressParts.first}, ${addressParts[addressParts.length - 3]}'
+        : fullAddress;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -740,7 +796,8 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
           },
           children: [
             if (fullAddress.isNotEmpty)
-              _infoTableRow('Address:', fullAddress, singleLine: true),
+              _infoTableRow('Address:', displayAddress,
+                  singleLine: true, onTap: () => _openMap(fullAddress)),
             if (_storeHours.isNotEmpty)
               _infoTableRow('Store Hours:', _storeHours),
             if (availableAreas.toString().trim().isNotEmpty)
@@ -873,7 +930,9 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
     return Scaffold(
       backgroundColor: const Color(0xFFF8F8F8),
       body: isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(color: Color(0xFF6E4B3A)),
+            )
           : Stack(
               children: [
                 Column(
@@ -999,7 +1058,6 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
                                             ),
                                           )
                                         : ListView.builder(
-                                            controller: _scrollController,
                                             itemCount: services.length,
                                             padding: EdgeInsets.only(
                                               bottom: 90 +
@@ -1107,11 +1165,8 @@ class _FurrentPawtnerDetailScreenState extends State<FurrentPawtnerDetailScreen>
 
   @override
   void dispose() {
-    for (var c in _wiggleControllers.values) {
-      c.dispose();
-    }
+    _pulseController.dispose();
     _tabController.dispose();
-    _scrollController.dispose();
     super.dispose();
   }
 }

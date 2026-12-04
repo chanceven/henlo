@@ -40,8 +40,20 @@ class _FurrentBookAppointmentScreenState
 
   List<String> subtypeTabs = [];
   String selectedSubtype = '';
+  // Full addresses; the screen shows street and city only.
   String furrentAddress = '';
   String pawtnerAddress = '';
+
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
 
   final TextEditingController notesController = TextEditingController();
 
@@ -491,15 +503,13 @@ class _FurrentBookAppointmentScreenState
                             final detailResponse =
                                 await PlacesService.details(placeId);
                             final formattedAddress =
-                                detailResponse['formattedAddress'] ?? mainText;
-                            final addressParts = formattedAddress.split(',');
-                            final shortAddress = addressParts.length > 2
-                                ? addressParts.take(2).join(',').trim()
-                                : formattedAddress;
+                                (detailResponse['formattedAddress'] ??
+                                        mainText)
+                                    .toString();
 
                             if (!context.mounted || !mounted) return;
                             setState(() {
-                              furrentAddress = shortAddress;
+                              furrentAddress = formattedAddress;
                             });
 
                             Navigator.pop(context);
@@ -602,7 +612,7 @@ class _FurrentBookAppointmentScreenState
             ),
             child: Text(
               pawtnerAddress.isNotEmpty
-                  ? 'Location: $pawtnerAddress'
+                  ? 'Location: ${_shortAddress(pawtnerAddress)}'
                   : (pawtnerAddressLoaded
                       ? 'Location not provided'
                       : 'Loading address...'),
@@ -634,7 +644,7 @@ class _FurrentBookAppointmentScreenState
                   Expanded(
                     child: Text(
                       furrentAddress.isNotEmpty
-                          ? furrentAddress
+                          ? _shortAddress(furrentAddress)
                           : 'Enter your address',
                       style: GoogleFonts.dosis(
                         color: furrentAddress.isNotEmpty
@@ -1172,9 +1182,9 @@ class _FurrentBookAppointmentScreenState
                             selectedSubtype == 'Pet Hotel' ||
                             selectedSubtype == 'Home Boarding' ||
                             selectedSubtype == 'Training Center') {
-                          location = pawtnerAddress;
+                          location = _shortAddress(pawtnerAddress);
                         } else {
-                          location = furrentAddress;
+                          location = _shortAddress(furrentAddress);
                         }
 
                         if (!context.mounted) return;

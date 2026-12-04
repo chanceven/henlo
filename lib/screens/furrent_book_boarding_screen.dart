@@ -54,8 +54,19 @@ class _FurrentBookBoardingScreenState extends State<FurrentBookBoardingScreen> {
   String _lateType = 'none';
   double? _lateAmount;
 
-  // Pawtner
+  // Pawtner (full address; the screen shows street and city only)
   String pawtnerAddress = '';
+
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
   DateTime? _closedFrom;
   DateTime? _reopensOn;
   final Map<String, ({int open, int close})> _hours = {};
@@ -737,7 +748,7 @@ class _FurrentBookBoardingScreenState extends State<FurrentBookBoardingScreen> {
                   Text(widget.pawtnerName, style: style(17, FontWeight.w500)),
                   if (pawtnerAddress.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(pawtnerAddress,
+                    Text(_shortAddress(pawtnerAddress),
                         style: style(16, FontWeight.w500, color: _muted)),
                   ],
                   divider(),
@@ -928,7 +939,7 @@ class _FurrentBookBoardingScreenState extends State<FurrentBookBoardingScreen> {
           padding: const EdgeInsets.all(8),
           child: Text(
             pawtnerAddress.isNotEmpty
-                ? 'Location: $pawtnerAddress'
+                ? 'Location: ${_shortAddress(pawtnerAddress)}'
                 : 'Location not provided',
             style: GoogleFonts.dosis(
               color: _brown,

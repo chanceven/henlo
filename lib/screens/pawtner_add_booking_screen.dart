@@ -40,7 +40,19 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
   String? selectedPetType;
 
   String selectedSubtype = '';
+  // Full address saved to the booking; the field shows street and city only.
   String furrentAddress = '';
+
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
 
   DateTime? selectedDate;
   DateTime? selectedEndDate;
@@ -574,7 +586,10 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
       matchedFurrentName = furrent['full_name'].toString();
       customerNameController.text = furrent['full_name'].toString();
       matchedFurrentContactNumber = furrent['contact_number']?.toString() ?? '';
-      contactNumberController.clear();
+      final number = matchedFurrentContactNumber!;
+      contactNumberController.text = number.length >= 8
+          ? number.substring(0, 7).padRight(number.length, '•')
+          : number;
       furrentSearchResults = [];
       selectedExistingPetId = null;
       isAddingNewPet = false;
@@ -621,6 +636,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -832,7 +848,10 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
         'price': selectedService['price'],
         'total_price': totalPrice,
         'chosen_service_subtype': selectedSubtype,
-        'furrent_address': needsAddress ? furrentAddress : null,
+        'furrent_address':
+            needsAddress && matchedFurrentId != null ? furrentAddress : null,
+        'guest_address':
+            needsAddress && matchedFurrentId == null ? furrentAddress : null,
         'notes': notesController.text.trim().isEmpty
             ? null
             : notesController.text.trim(),
@@ -1347,15 +1366,12 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                             final detailResponse =
                                 await PlacesService.details(placeId);
                             final formattedAddress =
-                                detailResponse['formattedAddress'] ?? mainText;
-                            final addressParts = formattedAddress.split(',');
-                            final shortAddress = addressParts.length > 2
-                                ? addressParts.take(2).join(',').trim()
-                                : formattedAddress;
+                                (detailResponse['formattedAddress'] ?? mainText)
+                                    .toString();
 
                             if (!mounted) return;
                             setState(() {
-                              furrentAddress = shortAddress;
+                              furrentAddress = formattedAddress;
                             });
 
                             if (context.mounted) Navigator.pop(context);
@@ -1857,7 +1873,9 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                             final number =
                                 f['contact_number']?.toString() ?? '';
                             final maskedNumber = number.length >= 8
-                                ? '${number.substring(0, 4)}•••${number.substring(number.length - 4)}'
+                                ? number
+                                    .substring(0, 7)
+                                    .padRight(number.length, '•')
                                 : number;
                             return ListTile(
                               dense: true,
@@ -2176,7 +2194,7 @@ class _PawtnerAddBookingScreenState extends State<PawtnerAddBookingScreen> {
                                 Expanded(
                                   child: Text(
                                     furrentAddress.isNotEmpty
-                                        ? furrentAddress
+                                        ? _shortAddress(furrentAddress)
                                         : 'Enter customer address',
                                     style: GoogleFonts.dosis(
                                       color: furrentAddress.isNotEmpty

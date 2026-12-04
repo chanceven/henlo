@@ -47,8 +47,21 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
 
   List<String> subtypeTabs = [];
   String selectedSubtype = '';
+  // Full addresses; the screen shows street and city only.
   String furrentAddress = '';
   String pawtnerAddress = '';
+
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
+
   String notes = '';
   String originalSubtype = '';
   final TextEditingController notesController = TextEditingController();
@@ -515,9 +528,9 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                             selectedSubtype == 'Pet Hotel' ||
                             selectedSubtype == 'Home Boarding' ||
                             selectedSubtype == 'Training Center') {
-                          location = pawtnerAddress;
+                          location = _shortAddress(pawtnerAddress);
                         } else {
-                          location = furrentAddress;
+                          location = _shortAddress(furrentAddress);
                         }
 
                         final confirm = await _showConfirmBookingModal(
@@ -861,13 +874,10 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                             final detailResponse =
                                 await PlacesService.details(placeId);
                             final formattedAddress =
-                                detailResponse['formattedAddress'] ?? mainText;
-                            final addressParts = formattedAddress.split(',');
-                            final shortAddress = addressParts.length > 2
-                                ? addressParts.take(2).join(',').trim()
-                                : formattedAddress;
+                                (detailResponse['formattedAddress'] ?? mainText)
+                                    .toString();
                             if (!mounted) return;
-                            setState(() => furrentAddress = shortAddress);
+                            setState(() => furrentAddress = formattedAddress);
                             if (context.mounted) Navigator.pop(context);
                           } catch (e) {
                             debugPrint('Place detail error: $e');
@@ -959,7 +969,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
             child: Text(
               pawtnerAddress.isNotEmpty
-                  ? 'Location: $pawtnerAddress'
+                  ? 'Location: ${_shortAddress(pawtnerAddress)}'
                   : 'Location not provided',
               style: GoogleFonts.dosis(
                   color: const Color(0xFF6E4B3A),
@@ -988,7 +998,7 @@ class _FurrentRescheduleScreenState extends State<FurrentRescheduleScreen> {
                   Expanded(
                     child: Text(
                       furrentAddress.isNotEmpty
-                          ? furrentAddress
+                          ? _shortAddress(furrentAddress)
                           : 'Enter your address',
                       style: GoogleFonts.dosis(
                         color: furrentAddress.isNotEmpty

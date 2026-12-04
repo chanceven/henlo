@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'chat_screen.dart';
 import 'furrent_review_screen.dart';
 import 'furrent_reschedule_screen.dart';
@@ -118,6 +119,38 @@ class _FurrentBookingDetailsScreenState
         backgroundColor: const Color(0xFF6E4B3A),
       ),
     );
+  }
+
+  Future<void> _openMap(String address) async {
+    final query = address.trim();
+    if (query.isEmpty) return;
+
+    try {
+      final opened = await launchUrl(
+        Uri.https('www.google.com', '/maps/search/', {
+          'api': '1',
+          'query': query,
+        }),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) _showToast('Unable to open Google Maps.');
+    } catch (e) {
+      debugPrint('Error opening map: $e');
+      _showToast('Unable to open Google Maps.');
+    }
+  }
+
+  Future<void> _callNumber(String number) async {
+    final cleaned = number.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (cleaned.isEmpty) return;
+
+    try {
+      final opened = await launchUrl(Uri(scheme: 'tel', path: cleaned));
+      if (!opened) _showToast('Unable to open the phone app.');
+    } catch (e) {
+      debugPrint('Error opening dialer: $e');
+      _showToast('Unable to open the phone app.');
+    }
   }
 
   Future<void> _openChat() async {
@@ -848,7 +881,15 @@ class _FurrentBookingDetailsScreenState
               final isClosed = status.toLowerCase() == 'cancelled' ||
                   status.toLowerCase() == 'missed';
               final notes = (booking['notes'] ?? '').toString().trim();
-              final locationText = (location ?? '').toString().trim();
+              final fullLocation = (location ?? '').toString().trim();
+              final locationParts = fullLocation
+                  .split(',')
+                  .map((p) => p.trim())
+                  .where((p) => p.isNotEmpty)
+                  .toList();
+              final locationText = locationParts.length >= 4
+                  ? '${locationParts.first}, ${locationParts[locationParts.length - 3]}'
+                  : fullLocation;
               Widget priceRow(String label, String value) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
@@ -1029,7 +1070,33 @@ class _FurrentBookingDetailsScreenState
                         ] else
                           infoRow('Schedule', formattedSchedule),
                         if (locationText.isNotEmpty)
-                          infoRow('Location', locationText),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _openMap(fullLocation),
+                            child: infoRow('Location', locationText),
+                          ),
+                        if (isUpcoming &&
+                            booking['pawtner_id'] != null &&
+                            (pawtner?['contact_number'] ?? '')
+                                .toString()
+                                .trim()
+                                .isNotEmpty)
+                          Builder(builder: (context) {
+                            final pawtnerContact =
+                                (pawtner?['contact_number'] ?? '')
+                                    .toString()
+                                    .trim();
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => _callNumber(pawtnerContact),
+                              onLongPress: () async {
+                                await Clipboard.setData(
+                                    ClipboardData(text: pawtnerContact));
+                                _showToast('Contact number copied.');
+                              },
+                              child: infoRow('Contact Number', pawtnerContact),
+                            );
+                          }),
                       ],
                     ),
                   ),

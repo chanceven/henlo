@@ -32,6 +32,17 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
   bool get _hasLocation =>
       furrentLocationLat != 0.0 || furrentLocationLong != 0.0;
 
+  String _shortAddress(String fullAddress) {
+    final parts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    return parts.length >= 4
+        ? '${parts.first}, ${parts[parts.length - 3]}'
+        : fullAddress;
+  }
+
   final List<String> tabs = ['All', 'Pet Hotel', 'Home Boarding'];
   final List<bool> _selectedTabFlags = [true, false, false];
 
@@ -81,11 +92,20 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
         final response = await dio.get(
           'https://nominatim.openstreetmap.org/reverse?lat=${position.latitude}&lon=${position.longitude}&format=json',
           options: Options(
-            headers: {'User-Agent': 'io.supabase.petapp'},
+            headers: {'User-Agent': 'Henlo (hello@henloapp.com)'},
           ),
         );
-        final displayName = response.data['display_name'] as String;
-        final shortAddress = displayName.split(',').take(3).join(',').trim();
+        final address =
+            (response.data['address'] as Map?)?.cast<String, dynamic>() ?? {};
+        final street = (address['road'] ?? address['suburb'] ?? '').toString();
+        final city = (address['city'] ??
+                address['town'] ??
+                address['municipality'] ??
+                '')
+            .toString();
+        final parts = [street, city].where((s) => s.isNotEmpty).toList();
+        final shortAddress =
+            parts.isNotEmpty ? parts.join(', ') : 'Current Location';
         if (!mounted) return;
         setState(() => _locationLabel = shortAddress);
       } catch (e) {
@@ -197,16 +217,13 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
                         (place['location']['latitude'] as num).toDouble();
                     final lng =
                         (place['location']['longitude'] as num).toDouble();
-                    final formattedAddress = place['formattedAddress'] ?? query;
-                    final addressParts = formattedAddress.toString().split(',');
-                    final shortAddress = addressParts.length > 2
-                        ? addressParts.take(2).join(',').trim()
-                        : formattedAddress;
+                    final formattedAddress =
+                        (place['formattedAddress'] ?? query).toString();
 
                     setState(() {
                       furrentLocationLat = lat;
                       furrentLocationLong = lng;
-                      _locationLabel = shortAddress;
+                      _locationLabel = _shortAddress(formattedAddress);
                     });
 
                     _loadServices();
@@ -315,17 +332,14 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
                                 (detailResponse['location']['longitude'] as num)
                                     .toDouble();
                             final formattedAddress =
-                                detailResponse['formattedAddress'] ?? mainText;
-                            final addressParts = formattedAddress.split(',');
-                            final shortAddress = addressParts.length > 2
-                                ? addressParts.take(2).join(',').trim()
-                                : formattedAddress;
+                                (detailResponse['formattedAddress'] ?? mainText)
+                                    .toString();
 
                             if (!context.mounted) return;
                             setState(() {
                               furrentLocationLat = lat;
                               furrentLocationLong = lng;
-                              _locationLabel = shortAddress;
+                              _locationLabel = _shortAddress(formattedAddress);
                             });
 
                             _loadServices();
@@ -545,7 +559,8 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            RichText(text: TextSpan(children: spans)),
+            Expanded(child: RichText(text: TextSpan(children: spans))),
+            const SizedBox(width: 8),
             Text('₱$price',
                 style: GoogleFonts.dosis(
                         fontSize: 16,
@@ -564,7 +579,15 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
     final businessName =
         pawtner?['business_name'] ?? pawtner?['full_name'] ?? 'Pawtner';
     final profileUrl = pawtner?['profile_picture_url'];
-    final businessAddress = pawtner?['business_address'] ?? '';
+    final fullAddress = (pawtner?['business_address'] ?? '').toString();
+    final addressParts = fullAddress
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final businessAddress = addressParts.length >= 4
+        ? '${addressParts.first}, ${addressParts[addressParts.length - 3]}'
+        : fullAddress;
     final lat = pawtner?['location_lat'] != null
         ? (pawtner!['location_lat'] as num).toDouble()
         : 0.0;
@@ -664,7 +687,7 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
               MaterialPageRoute(
                 builder: (_) => FurrentPawtnerDetailScreen(
                   pawtnerId: pawtnerId,
-                  initialServiceId: service['id'].toString(),
+                  initialTab: 'Boarding',
                 ),
               ),
             );
@@ -954,7 +977,11 @@ class _FurrentBoardingScreenState extends State<FurrentBoardingScreen> {
               const SizedBox(height: 8),
               Expanded(
                 child: isLoading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                          color: Color(0xFF6E4B3A),
+                        ),
+                      )
                     : services.isEmpty
                         ? Center(
                             child: Text(

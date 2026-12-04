@@ -231,7 +231,7 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
       },
       behavior: HitTestBehavior.opaque,
       child: Scaffold(
-        resizeToAvoidBottomInset: false,
+        resizeToAvoidBottomInset: true,
         backgroundColor: const Color(0xFFF8F8F8),
         appBar: AppBar(
           backgroundColor: const Color(0xFFF8F8F8),
@@ -256,9 +256,6 @@ class _FurrentSignUpScreenState extends State<FurrentSignUpScreen> {
               return SingleChildScrollView(
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(context).viewInsets.bottom,
-                ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: IntrinsicHeight(
